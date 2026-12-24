@@ -131,9 +131,9 @@
   @media (min-width: 760px) {
     #resumen { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     #resumen > * { grid-column: span 3; }
-    #resumen > p, #resumen > [data-tab="ruta"]:nth-child(-n+2),
+    #resumen > p, #resumen > [data-tab="ruta"]:first-child,
     #resumen > [data-tab="tiempo"] { grid-column: 1 / -1; }
-    #resumen > [data-tab="ruta"]:nth-child(n+3) { grid-column: span 2; }
+    #resumen > [data-tab="ruta"]:nth-child(n+2) { grid-column: span 2; }
     #mapaRuta { height: 460px; }
   }
   select { width: 100%; margin-top: 6px; padding: 14px; font: inherit; border-radius: 6px;
@@ -170,6 +170,31 @@
   .seguir.fuera .barraSeguir p { color: #d7263d; }
   .barraSeguir button { margin-top: 6px; padding: 10px; }
   .mapaSeguir { flex: 1; min-height: 200px; }
+  /* --- Pantalla de resultado (diseño de Canva) --- */
+  body.resultado header, body.resultado #pasos { display: none; }
+  .tarjeta { border-radius: 14px; }
+  #resumen > .tarjeta:first-child { background: none; border: 0; box-shadow: none; padding: 4px; }
+  #resumen > .tarjeta:first-child h2 { color: var(--verde); text-transform: uppercase; font-size: 0.8rem; margin-bottom: 4px; }
+  #resumen > .tarjeta:first-child strong:first-of-type, #resumen > .tarjeta:first-child p b { font-size: 1.35rem; line-height: 1.3; }
+  .tarjeta .mapaR { margin-top: 0; border-radius: 10px; }
+  .cifras.claves { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; }
+  .cifras.claves div { border-bottom: 0; border-left: 1px solid var(--borde); padding: 6px 8px; }
+  .cifras.claves div:first-child { border-left: 0; padding-left: 0; }
+  .cifras.claves b { font-size: clamp(1.05rem, 5vw, 1.3rem); line-height: 1.25; white-space: nowrap; }
+  .barras { display: flex; gap: 3px; height: 8px; }
+  .barras i { border-radius: 4px; }
+  .leyenda { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0; font-size: 0.8rem; color: var(--suave); }
+  .leyenda i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
+  .tarjeta button.principal { border-radius: 999px; padding: 16px; font-size: 1.05rem; }
+  @media screen and (max-width: 759px) {
+    body.resultado main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+    #pestanas { position: fixed; top: auto; bottom: 0; left: 0; right: 0; margin: 0; gap: 0;
+      background: var(--caja); border-top: 1px solid var(--borde); padding: 0 4px env(safe-area-inset-bottom); }
+    #pestanas button { font-size: 0; padding: 16px 0; border: 0; border-top: 3px solid transparent; }
+    #pestanas button.activo { border-top-color: var(--verde); }
+    #pestanas span { font-size: 0.8rem; }
+  }
+  @media (min-width: 760px) { .cifras.claves b { font-size: 1.05rem; } .cifras.claves div { padding-left: 6px; padding-right: 4px; } }
 </style>
 </head>
 <body>
@@ -518,17 +543,16 @@
     const nivel = esfuerzo < 10 ? 'Fácil' : esfuerzo < 20 ? 'Moderada' : 'Difícil';
     const pendiente = ((alt.sube + alt.baja) / ruta.distance * 100).toFixed(1);
     return tarjeta(`<span style="color:${COLORES[numero - 1]}">●</span> ${ruta.repetido === undefined ? 'Ruta ' + numero : 'Circular'} · ${nivel}`,
-      '<div class="cifras">' +
+      '<div class="mapaR"></div><div class="cifras claves">' +
       cifra(`${km.toFixed(1)} km`, 'Distancia') +
-      cifra(horas(total), 'Con descansos') +
-      cifra(horas(andando), 'Andando') +
-      cifra(`${pendiente} %`, 'Pendiente media') +
       cifra(`+${alt.sube} m`, 'Subida') +
-      cifra(`−${alt.baja} m`, 'Bajada') +
-      cifra(`${alt.sube + alt.baja} m`, 'Desnivel total') +
-      cifra(`${alt.alta} m`, 'Altura máxima') +
-      '</div><div class="mapaR"></div>' + perfil(ruta) + '<div class="extra"></div>' +
+      cifra(horas(total), 'Con descansos') +
+      '</div>' + perfil(ruta) +
       `<button type="button" class="suave" data-gpx="${guardadas.push(ruta) - 1}">⬇ Guardar GPX para el GPS</button>` +
+      '<details><summary>Más datos</summary><div class="cifras">' +
+      cifra(horas(andando), 'Andando') + cifra(`${pendiente} %`, 'Pendiente media') +
+      cifra(`−${alt.baja} m`, 'Bajada') + cifra(`${alt.sube + alt.baja} m`, 'Desnivel total') +
+      cifra(`${alt.alta} m`, 'Altura máxima') + '</div></details><div class="extra"></div>' +
       (ruta.repetido === undefined ? '' :
         `<p>Ida y vuelta. Repite aproximadamente un ${ruta.repetido} % del camino de ida.</p>`) +
       (total > 8 ? '<p><strong>Demasiado larga para un día.</strong></p>' : ''));
@@ -648,10 +672,12 @@
       plan = `Ruta: ${inicio.nombre} → ${fin.nombre}. Día ${fecha}, salida ${valor('hora')}, ` +
         `fin previsto ${reloj(llegada)}. Somos ${personas}.`;
 
-      resumen.innerHTML = horario +
+      // Si vas justo de luz, el horario sale arriba
+      const justo = llegada > limite - 60;
+      resumen.innerHTML =
         tarjeta('Tu recorrido', `<strong>${limpio(inicio.nombre)} → ${limpio(fin.nombre)}</strong>
           <p>Cada ruta tiene su propio mapa.</p>`) +
-        rutas +
+        (justo ? horario + rutas : rutas + horario) +
         tarjeta('Parte del tiempo', parte('Salida', t1) + parte('Destino', t2) +
           '<p><small>💧 probabilidad de lluvia · 💨 rachas en km/h</small></p>' +
           (frio ? '<p><strong>Posible frío o nieve: consulta AEMET y valora crampones.</strong></p>' : '')) +
@@ -771,6 +797,8 @@
     todos('.paso').forEach(x => x.hidden = x.dataset.paso != n);
     todos('#pasos li').forEach((x, i) => x.classList.toggle('activo', i === n - 1));
     if (formulario) formulario.hidden = n === 3;
+    document.body?.classList.toggle('resultado', n === 3);
+    if (n === 3) window.scrollTo?.(0, 0);
     if ($('pestanas')) { $('pestanas').hidden = n !== 3; $('otra').hidden = n !== 3; }
     if (n < 3) { resumen.textContent = ''; window.scrollTo?.(0, 0); }
   }
@@ -1154,18 +1182,19 @@
         texto += `\nDía ${i + 1} (${dia}): ${km.toFixed(1)} km, +${alt.sube} m, hasta ${fin}.`;
         const indice = guardadas.push(e.ruta) - 1;
         cuerpo += tarjeta(`Día ${i + 1} · ${limpio(fin)}`,
-          '<div class="cifras">' + cifra(km.toFixed(1) + ' km', 'Distancia') + cifra(horas(total), 'Con descansos') +
-          cifra(`+${alt.sube} m`, 'Subida') + cifra(`−${alt.baja} m`, 'Bajada') + '</div>' +
+          '<div class="mapaR"></div><div class="cifras claves">' + cifra(km.toFixed(1) + ' km', 'Distancia') +
+          cifra(`+${alt.sube} m`, 'Subida') + cifra(horas(total), 'Con descansos') + '</div>' +
           (avisos.length ? `<p><strong>⚠️ Ojo: ${avisos.join(', ')}.</strong></p>` : '') +
           (e.hasta.suelto && i < dias - 1 ? (noche === 'refugio' ? '<p><strong>⚠️ No conozco dónde dormir aquí. Elige otro sitio.</strong></p>' : '<p><strong>⚠️ Sin refugio conocido: tocaría vivac, sin confirmar que sea legal.</strong></p>') : '') +
-          '<div class="mapaR"></div>' + perfil(e.ruta) +
+          perfil(e.ruta) +
           (plano.zona === null ? '<p>No he podido consultar pueblos ni refugios.</p>' :
             (pueblos.length ? `<p><b>${esMonitor() ? 'Pueblos para compra o evacuación' : 'Pasas por'}:</b> ` +
               pueblos.slice(0, 5).map(x => limpio(x.nombre) + (esMonitor() ? ` (km ${x.km.toFixed(1)})` : '')).join(', ') + '</p>' : '') +
             (refugios.length ? '<h3>Refugios</h3><ul>' + refugios.map(x =>
               `<li>${limpio(x.nombre)}: ${x.tipo}, km ${x.km.toFixed(1)}</li>`).join('') + '</ul>' +
               (sinNombre ? avisoRefugios : '') : '')) +
-          `<button type="button" class="suave" data-gpx="${indice}">⬇ GPX del día ${i + 1}</button>`);
+          `<button type="button" class="suave" data-gpx="${indice}">⬇ GPX del día ${i + 1}</button>` +
+          `<details><summary>Más datos</summary><div class="cifras">${cifra(`−${alt.baja} m`, 'Bajada')}</div></details>`);
         partes += parte(`Día ${i + 1} (${dia})`, t);
         const n = necesidades(km, alt.sube, frioDia);
         suma.total += n.total;

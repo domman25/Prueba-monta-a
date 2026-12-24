@@ -52,7 +52,20 @@
     if (!t) return null;
     const caja = crear('div');
     caja.append(crear('h3', 'Tipo de terreno'));
-    caja.append(crear('p', t.partes.filter(x => x[1]).map(([n, v]) => `${n}: ${v} %`).join(' · ')));
+    const colores = ['#2e9e5b', '#f5b301', '#8a8a99'];
+    const barras = crear('div', '', 'barras noimp'), leyenda = crear('p', '', 'leyenda');
+    t.partes.forEach(([nombre, v], i) => {
+      if (!v) return;
+      const trozo = crear('i');
+      trozo.style.cssText = `flex:${v};background:${colores[i]}`;
+      barras.append(trozo);
+      const punto = crear('i');
+      punto.style.background = colores[i];
+      const texto = crear('span');
+      texto.append(punto, `${nombre} ${v} %`, ' ');
+      leyenda.append(texto);
+    });
+    caja.append(barras, leyenda);
     if (t.sac) {
       const nombres = ['senderismo', 'montaña', 'montaña exigente', 'alpino', 'alpino exigente', 'alpino difícil'];
       caja.append(crear(t.sac >= 3 ? 'strong' : 'p',
@@ -71,15 +84,18 @@
     const trozos = Array.from({ length: N }, (_, n) => {
       const a = indice(total * n / N), b = indice(total * (n + 1) / N);
       const pend = km[b] > km[a] ? (alt[b] - alt[a]) / ((km[b] - km[a]) * 1000) * 100 : 0;
-      const color = Math.abs(pend) < 8 ? '#3a9d5d' : Math.abs(pend) < 15 ? '#f29f05' : '#d7263d';
+      const p = Math.abs(pend), color = p < 5 ? '#2e9e5b' : p < 10 ? '#f5b301' : p < 15 ? '#fc4c02' : '#c1121f';
       const x1 = n / N * 300, x2 = (n + 1) / N * 300;
       const y = i => 75 - (alt[i] - min) / rango * 68;
       return `<polygon points="${x1},80 ${x1},${y(a)} ${x2 + 0.3},${y(b)} ${x2 + 0.3},80" fill="${color}"/>`;
     }).join('');
     const caja = crear('div', '', 'noimp');
-    caja.innerHTML = `<svg class="perfil2" viewBox="0 0 300 80" preserveAspectRatio="none">${trozos}` +
+    const clave = [['#2e9e5b', '<5 %'], ['#f5b301', '5–10 %'], ['#fc4c02', '10–15 %'], ['#c1121f', '>15 %']]
+      .map(([col, t]) => `<span><i style="background:${col}"></i>${t}</span>`).join('');
+    caja.innerHTML = `<h3>Perfil de altitud</h3><div class="leyenda">${clave}</div><svg class="perfil2" viewBox="0 0 300 80" preserveAspectRatio="none">${trozos}` +
       '<line x1="0" x2="0" y1="0" y2="80" stroke="currentColor" stroke-width="1" visibility="hidden"/></svg>' +
-      '<p><small>Toca el perfil para ver cada punto. Verde suave · naranja fuerte · rojo muy fuerte.</small></p>';
+      `<p class="leyenda">De ${Math.round(min)} m a ${Math.round(min + rango)} m · ${total.toFixed(1)} km</p>` +
+      '<p><small>Toca el perfil para ver cada punto.</small></p>';
     const svg = caja.querySelector('svg'), raya = svg.querySelector('line'), texto = caja.querySelector('small');
     let punto;
     const mover = e => {
@@ -303,7 +319,7 @@
       tarjetaRuta.querySelector('svg.perfil')?.remove();
       if (p) g.before(p);
       if (t) g.before(t);
-      g.before(boton('🧭 Seguir esta ruta con GPS', () => seguir(ruta, titulo), ''));
+      g.before(boton('Seguir esta ruta', () => seguir(ruta, titulo), 'principal'));
     });
     const primera = todos('#resumen .tarjeta')[0];
     if (!primera) return;
@@ -315,10 +331,11 @@
       guardar.textContent = escribir(lista.slice(0, 8)) ? '⭐ Guardado en este móvil' : 'No hay espacio para guardar';
       pintarGuardadas();
     });
-    primera.append(guardar);
+    const sitio = todos('#resumen .tarjeta').find(x => x.querySelector('h2')?.textContent === 'Tu horario') || primera;
+    sitio.append(guardar);
     if (primera.querySelector('h2')?.textContent !== 'Ruta importada') {
       const enlace = boton('🔗 Compartir enlace del plan', () => compartirEnlace(enlace));
-      primera.append(enlace);
+      sitio.append(enlace);
     }
   }
 
