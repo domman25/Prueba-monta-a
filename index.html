@@ -156,6 +156,10 @@
   textarea { width: 100%; margin-top: 6px; padding: 12px; font: inherit; border-radius: 6px;
     border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); }
   #resumen > [data-tab="dossier"] { grid-column: 1 / -1; }
+  .quien { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
+  .quien label { display: flex; gap: 8px; margin: 0; padding: 10px; border: 1px solid var(--borde); border-radius: 6px; }
+  .quien input { width: auto; margin: 3px 0 0; }
+  .quien small { display: block; font-weight: 400; color: var(--suave); }
 </style>
 </head>
 <body>
@@ -175,6 +179,10 @@
   <form id="formulario">
     <div class="paso" data-paso="1">
     <h2>¿Por dónde vamos?</h2>
+    <div class="quien">
+      <label><input type="radio" name="quien" value="casual" checked> <span>Casual<small>Voy por mi cuenta o con amigos</small></span></label>
+      <label><input type="radio" name="quien" value="monitor"> <span>Monitor<small>Guío a un grupo</small></span></label>
+    </div>
     <div class="modos">
       <button type="button" data-modo="normal">Ruta de A a B</button>
       <button type="button" data-modo="travesia">Circular por varios días</button>
@@ -579,7 +587,7 @@
           '<p><small>💧 probabilidad de lluvia · 💨 rachas en km/h</small></p>' +
           (frio ? '<p><strong>Posible frío o nieve: consulta AEMET y valora crampones.</strong></p>' : '')) +
         tarjeta(`Mochila por persona (${bucle ? 'circular' : 'solo ida'}, sois ${personas})`,
-          mochila(porDia, frio, calor) + noches()) +
+          mochila(porDia, frio, calor) + noches() + extraMonitor()) +
         tarjeta('Dónde dejar el coche', textoCoche(coches, inicio)) + extras +
         `<p><small>Cálculos aproximados. No asegura que el camino sea seguro.
         Datos: © OpenStreetMap, BRouter, Open-Meteo.com</small></p>`;
@@ -776,6 +784,11 @@
   // --- Mapas, refugios y etapas ---
   let mapas = [];
 
+  // Solo cuentan los refugios con nombre; del resto se avisa sin detallarlos
+  var sinNombre = false;
+  const esRefugio = t => Boolean(t.name) && /^(alpine_hut|wilderness_hut)$/.test(t.tourism);
+  const avisoRefugios = '<p>Es posible que haya más refugios o abrigos por la zona que no están nombrados.</p>';
+
   async function buscarRefugios(rutas) {
     const c = rutas.flatMap(r => r.geometry.coordinates);
     const lats = c.map(x => x[1]), lons = c.map(x => x[0]);
@@ -785,7 +798,8 @@
       const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(
         `[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"](${caja});` +
         `nwr[amenity=shelter][shelter_type!="public_transport"](${caja}););out center 200;`));
-      return d.elements.map(e => {
+      sinNombre = d.elements.some(e => !esRefugio(e.tags || {}));
+      return d.elements.filter(e => esRefugio(e.tags || {})).map(e => {
         const t = e.tags || {};
         const grande = t.tourism === 'alpine_hut';
         return { lat: e.lat ?? e.center.lat, lon: e.lon ?? e.center.lon,
@@ -851,6 +865,11 @@
     });
   }
 
+  const esMonitor = () => document.querySelector?.('input[name=quien]:checked')?.value === 'monitor';
+  const extraMonitor = () => !esMonitor() ? '' : '<h3>Para guiar al grupo</h3><ul class="lista">' +
+    ['Botiquín de grupo', 'Lista de participantes, alergias y contactos', 'Silbato', 'Batería externa',
+      'Ropa de abrigo de repuesto'].map(x => `<li><label><input type="checkbox"><span>${x}</span></label></li>`).join('') + '</ul>';
+
   function noches() {
     const dias = Number(valor('dias') || 1);
     if (dias === 1) return '';
@@ -872,10 +891,10 @@
         extras[n].innerHTML = (plan.length ? '<h3>Etapas</h3>' + plan.map(x => x.html).join('') : '') +
           '<h3>Refugios en el camino</h3>' +
           (refugios === null ? '<p>El buscador de refugios no responde.</p>'
-            : !lista.length ? '<p>No hay refugios registrados cerca de esta ruta.</p>'
+            : !lista.length ? '<p>No hay refugios con nombre cerca de esta ruta.</p>' + (sinNombre ? avisoRefugios : '')
             : '<ul>' + lista.map(r => `<li><b>${limpio(r.nombre)}</b>: ${r.tipo}, km ${r.km.toFixed(1)}, a ${r.metros} m` +
               `${r.gestor ? '. Gestiona: ' + limpio(r.gestor) : ''}${r.telefono ? '. Tel. ' + limpio(r.telefono) : ''}</li>`).join('') +
-              '</ul><p><small>Confirma que esté abierto y reserva antes de ir.</small></p>') +
+              '</ul><p><small>Confirma que esté abierto y reserva antes de ir.</small></p>' + (sinNombre ? avisoRefugios : '')) +
           (dias > 1 && noche !== 'refugio' ? '<p><strong>Vivac: no puedo confirmar que sea legal aquí. Las normas cambian según la comunidad y el espacio protegido: pregunta a su consejería de medio ambiente o al ayuntamiento. No cuentes con poder montar tienda.</strong></p>' : '');
       }
       if (!cajasMapa[n]) return;
@@ -951,12 +970,12 @@
     try {
       const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(
         `[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"]${z};` +
-        `nwr[amenity=shelter][shelter_type!="public_transport"]${z};nwr[amenity=drinking_water]${z};` +
-        `node[natural=spring]${z};node[place~"^(town|village|hamlet)$"]${z};);out center 600;`));
-      return d.elements.map(e => {
+        `nwr[amenity=shelter][shelter_type!="public_transport"]${z};` +
+        `node[place~"^(town|village|hamlet)$"]${z};);out center 600;`));
+      sinNombre = d.elements.some(e => !e.tags?.place && !esRefugio(e.tags || {}));
+      return d.elements.filter(e => e.tags?.place || esRefugio(e.tags || {})).map(e => {
         const t = e.tags || {};
-        const clase = t.place ? 'pueblo' : t.amenity === 'drinking_water' ? 'fuente'
-          : t.natural === 'spring' ? 'manantial' : 'refugio';
+        const clase = t.place ? 'pueblo' : 'refugio';
         const grande = t.tourism === 'alpine_hut';
         return { clase, grande, dormir: grande || t.tourism === 'wilderness_hut',
           lat: e.lat ?? e.center.lat, lon: e.lon ?? e.center.lon,
@@ -1049,7 +1068,7 @@
         const refugios = cerca(e.ruta, zona.filter(x => x.clase === 'refugio'));
         const aPie = (clases, metros) => cerca(e.ruta, zona.filter(x => clases.includes(x.clase))
           .map(x => ({ ...x, grande: true }))).filter(x => x.metros < metros);
-        const agua = aPie(['fuente', 'manantial'], 300), pueblos = aPie(['pueblo'], 1000);
+        const pueblos = aPie(['pueblo'], 1000);
         const lista = (l, f) => l.length ? '<ul>' + l.slice(0, 8).map(f).join('') + '</ul>' : '<p>Nada registrado.</p>';
         const fin = i === dias - 1 ? 'Vuelta a ' + base.nombre : e.hasta.nombre;
         texto += `\nDía ${i + 1} (${dia}): ${km.toFixed(1)} km, +${alt.sube} m, hasta ${fin}.`;
@@ -1060,10 +1079,12 @@
           (avisos.length ? `<p><strong>⚠️ Ojo: ${avisos.join(', ')}.</strong></p>` : '') +
           (e.hasta.suelto && i < dias - 1 ? (noche === 'refugio' ? '<p><strong>⚠️ No conozco dónde dormir aquí. Elige otro sitio.</strong></p>' : '<p><strong>⚠️ Sin refugio conocido: tocaría vivac, sin confirmar que sea legal.</strong></p>') : '') +
           '<div class="mapaR"></div>' + perfil(e.ruta) +
-          (plano.zona === null ? '<p>No he podido consultar agua, pueblos ni refugios.</p>' :
-            '<h3>Agua (confirma que sea potable)</h3>' + lista(agua, x => `<li>${limpio(x.nombre)}, km ${x.km.toFixed(1)}</li>`) +
-            '<h3>Pueblos: compra o evacuación</h3>' + lista(pueblos, x => `<li>${limpio(x.nombre)}, km ${x.km.toFixed(1)}</li>`) +
-            '<h3>Refugios</h3>' + lista(refugios, x => `<li>${limpio(x.nombre)}: ${x.tipo}, km ${x.km.toFixed(1)}</li>`)) +
+          (plano.zona === null ? '<p>No he podido consultar pueblos ni refugios.</p>' :
+            (pueblos.length ? `<p><b>${esMonitor() ? 'Pueblos para compra o evacuación' : 'Pasas por'}:</b> ` +
+              pueblos.slice(0, 5).map(x => limpio(x.nombre) + (esMonitor() ? ` (km ${x.km.toFixed(1)})` : '')).join(', ') + '</p>' : '') +
+            (refugios.length ? '<h3>Refugios</h3><ul>' + refugios.map(x =>
+              `<li>${limpio(x.nombre)}: ${x.tipo}, km ${x.km.toFixed(1)}</li>`).join('') + '</ul>' : '') +
+            (sinNombre ? avisoRefugios : '')) +
           `<button type="button" class="suave" data-gpx="${indice}">⬇ GPX del día ${i + 1}</button>`);
         partes += parte(`Día ${i + 1} (${dia})`, t);
         mochilas += `<h3>Día ${i + 1}</h3>` + mochila(andando, frioDia, t?.daily?.temperature_2m_max[0] > 22)
@@ -1075,24 +1096,20 @@
           (plano.error > 0.25 ? '<p><strong>⚠️ No he podido ajustarme a los km pedidos. Cambia el rumbo o los puntos.</strong></p>' : '') +
           '<button type="button" class="suave" data-imprimir>🖨️ Imprimir o guardar en PDF</button>') +
         cuerpo +
+        tarjeta('Todo el recorrido', '<div class="mapaR total"></div>' +
+          '<button type="button" class="suave" data-total>⬇ GPX de todo el recorrido</button>') +
         tarjeta('Parte del tiempo', partes) +
-        tarjeta('Mochila por persona (adulto)', '<p>Para menores, ajustad cantidades y peso con su responsable.</p>' + mochilas +
+        tarjeta('Mochila por persona (adulto)', (esMonitor() ? '<p>Cantidades para un adulto: ajustadlas si hay menores.</p>' : '') + mochilas +
           '<h3>Para dormir</h3><p>' + (noche === 'refugio' ? 'Saco o saco sábana' : 'Saco, esterilla y funda de vivac') +
-          ', ropa seca, frontal y botiquín de grupo.</p>') +
-        tarjeta('Dónde dejar el coche', textoCoche(coches, base)) +
-        tarjeta('Seguridad y papeles del grupo', '<ul class="lista">' + [
-          'Comunicación previa a la comunidad autónoma, si se exige', 'Permiso del propietario del terreno o instalación',
-          'Autorizaciones de padres o tutores (si hay menores)', 'Evaluación de riesgos (y seguro si hace falta)',
-          'Plan de seguridad y evacuación', 'Titulaciones de los responsables', 'Fichas médicas y contactos',
-          'Reservas de refugios confirmadas'].map(x => `<li><label><input type="checkbox"><span>${x}</span></label></li>`).join('') +
-          '</ul>' + (noche !== 'refugio' ? '<p><strong>Vivac sin confirmar como legal en estas rutas. Preguntad antes.</strong></p>' : '') +
-          '<p><small>Lista orientativa: los requisitos cambian según la comunidad autónoma.</small></p>' +
-          '<button type="button" class="suave" data-compartir>Compartir el plan</button>');
+          ', ropa seca y frontal.</p>' + extraMonitor()) +
+        tarjeta('Dónde dejar el coche', textoCoche(coches, base));
 
       irAPaso(3);
       repartir();
+      entero = unir(plano.etapas.map(e => e.ruta));
       todos('.mapaR').forEach((caja, i) => {
-        const e = plano.etapas[i], mapa = L.map(caja);
+        const esTotal = caja.classList.contains('total');
+        const e = esTotal ? { ruta: entero } : plano.etapas[i], mapa = L.map(caja);
         mapas.push(mapa);
         capas(mapa);
         const puntos = e.ruta.geometry.coordinates.map(c => [c[1], c[0]]);
@@ -1101,6 +1118,9 @@
         [[puntos[0], 'Inicio'], [puntos[puntos.length - 1], 'Fin']].forEach(([q, n]) =>
           L.circleMarker(q, { radius: 7, color: '#111', fillColor: '#fff', fillOpacity: 1 })
             .addTo(mapa).bindTooltip(n, { permanent: true }));
+        if (esTotal) plano.etapas.slice(0, -1).forEach((d, n) =>
+          L.circleMarker([d.hasta.lat, d.hasta.lon], { radius: 7, color: '#111', fillColor: '#fff', fillOpacity: 1 })
+            .addTo(mapa).bindTooltip(`Noche ${n + 1}`, { permanent: true }));
         mapa.fitBounds(linea.getBounds(), { padding: [20, 20] });
       });
       finalizar(`Circular desde ${base.nombre}`);
@@ -1122,6 +1142,10 @@
       travesia();
     }, true);
     resumen.addEventListener('click', e => { if (e.target.closest('[data-imprimir]')) window.print(); });
+    todos('input[name=quien]').forEach(x => x.addEventListener('change', () => {
+      $('kmdia').value = esMonitor() ? 10 : 12;
+      $('maxsube').value = esMonitor() ? 500 : 600;
+    }));
     elegirModo('normal');
   }
 
@@ -1146,16 +1170,14 @@
                   Math.max(...lats) + 0.01, Math.max(...lons) + 0.01].join(',');
     const muestra = [c[0], c[Math.floor(c.length / 2)], c[c.length - 1]];
     const overpass = q => pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q));
-    const [puntos, zonas, wiki] = await Promise.all([
+    const [puntos, zonas] = await Promise.all([
       overpass(`[out:json][timeout:25];(node[natural~"^(peak|saddle)$"][name](${caja});` +
         `node[mountain_pass=yes][name](${caja});nwr[natural=water][name](${caja});` +
         `node[waterway=waterfall](${caja});node[tourism=viewpoint][name](${caja}););out center 400;`).catch(() => null),
       overpass('[out:json][timeout:25];(' + muestra.map(q => `is_in(${q[1]},${q[0]});`).join('') +
-        ')->.a;(area.a[boundary~"^(protected_area|national_park)$"];area.a[admin_level="4"];);out tags;').catch(() => null),
-      pedir('https://es.wikipedia.org/w/api.php?action=query&list=geosearch&gsradius=10000&gslimit=8&format=json&origin=*' +
-        `&gscoord=${muestra[1][1].toFixed(5)}%7C${muestra[1][0].toFixed(5)}`).catch(() => null)
+        ')->.a;(area.a[boundary~"^(protected_area|national_park)$"];area.a[admin_level="4"];);out tags;').catch(() => null)
     ]);
-    return { puntos, zonas, wiki };
+    return { puntos, zonas };
   }
 
   async function finalizar(titulo) {
@@ -1172,8 +1194,8 @@
     const hueco = anadir(tarjeta('Referencias de la zona', '<p>Buscando cimas, collados y espacios protegidos…</p>'), 'ruta');
     anadir(tarjeta('Dossier para compartir',
       '<label for="dNombre">Nombre de la actividad</label><input id="dNombre">' +
-      '<label for="dResp">Responsable o grupo</label><input id="dResp">' +
-      '<label for="dTel">Teléfono de contacto</label><input id="dTel" type="tel">' +
+      (esMonitor() ? '<label for="dResp">Monitor o grupo</label><input id="dResp">' +
+      '<label for="dTel">Teléfono de contacto</label><input id="dTel" type="tel">' : '') +
       '<label for="dNotas">Notas</label><textarea id="dNotas" rows="3"></textarea>' +
       '<button type="button" id="hacerPdf">Crear documento PDF</button>' +
       '<button type="button" class="suave" id="hacerWord">Descargar Word editable (texto)</button>' +
@@ -1197,13 +1219,12 @@
       : '<p>No he detectado espacios protegidos en tres puntos de la ruta. Puede haberlos.</p>';
     if (ref.puntos === null) html += '<p>El buscador de cimas y collados no responde.</p>';
     else rutas.forEach((r, i) => {
-      const l = cerca(r, puntos).filter(x => x.metros < 500).slice(0, 12);
+      let ultimo = -3;
+      const l = cerca(r, puntos).filter(x => x.metros < 500)
+        .filter(x => x.km - ultimo >= 3 && (ultimo = x.km, true)).slice(0, 6);
       if (l.length) html += `<h3>Recorrido ${i + 1}</h3><ul>` + l.map(x =>
         `<li>${x.tipo}: ${limpio(x.nombre)}${x.ele ? ' (' + limpio(x.ele) + ' m)' : ''}, km ${x.km.toFixed(1)}</li>`).join('') + '</ul>';
     });
-    const wiki = ref.wiki?.query?.geosearch || [];
-    if (wiki.length) html += '<h3>En Wikipedia, cerca</h3><ul>' + wiki.map(w =>
-      `<li><a target="_blank" rel="noopener" href="https://es.wikipedia.org/?curid=${w.pageid}">${limpio(w.title)}</a></li>`).join('') + '</ul>';
     const m = rutas[0].geometry.coordinates[0];
     html += '<h3>Comparar en otras webs</h3><ul>' +
       `<li><a target="_blank" rel="noopener" href="https://hiking.waymarkedtrails.org/#?map=13/${m[1]}/${m[0]}">Senderos señalizados (Waymarked Trails)</a></li>` +
@@ -1228,13 +1249,13 @@
   function bloques() {
     const salida = [['h1', $('dNombre').value || 'Ruta']];
     const dato = (n, v) => v && salida.push(['p', `${n}: ${v}`]);
-    dato('Responsable', $('dResp').value); dato('Contacto', $('dTel').value);
+    dato('Monitor', $('dResp')?.value); dato('Contacto', $('dTel')?.value);
     dato('Fecha', valor('fecha')); dato('Hora de salida', valor('hora'));
     dato('Personas', valor('personas')); dato('Notas', $('dNotas').value);
     let mapa = 0;
     const leer = nodo => [...nodo.children].forEach(x => {
       if (x.matches('button, svg, input, label')) return;
-      if (x.matches('.mapaR')) return salida.push(['mapa', mapa++]);
+      if (x.matches('.mapaR')) return salida.push(['mapa', x.matches('.total') ? 'total' : mapa++]);
       if (x.matches('h2, h3')) return salida.push([x.tagName.toLowerCase(), x.textContent]);
       if (x.matches('.cifras')) return salida.push(['p', [...x.children].map(d =>
         `${d.querySelector('span').textContent}: ${d.querySelector('b').textContent}`).join(' | ')]);
@@ -1248,7 +1269,12 @@
     return salida;
   }
 
-  // Tabla de puntos cada 2 km, útil para quien guíe la marcha
+  var entero;
+  const unir = rutas => ({ distance: rutas.reduce((t, r) => t + r.distance, 0),
+    geometry: { coordinates: rutas.flatMap(r => r.geometry.coordinates) } });
+  resumen.addEventListener?.('click', e => { if (e.target.closest('[data-total]')) guardarGPX(entero); });
+
+  // Puntos de paso cada 5 km; el detalle va en el GPX
   function puntosDePaso(ruta) {
     const c = ruta.geometry.coordinates, filas = [];
     let km = 0, siguiente = 0;
@@ -1256,7 +1282,7 @@
       if (i) km += metrosEntre(c[i - 1], q) / 1000;
       if (km >= siguiente || i === c.length - 1) {
         filas.push(`km ${km.toFixed(1)} | ${q[1].toFixed(5)}, ${q[0].toFixed(5)} | ${Math.round(q[2] ?? 0)} m`);
-        siguiente += 2;
+        siguiente += 5;
       }
     });
     return filas;
@@ -1330,7 +1356,8 @@
       };
       for (const [tipo, v] of bloques()) {
         if (tipo === 'mapa') {
-          const img = rutas[v] && await mapaImagen(rutas[v]);
+          const ruta = v === 'total' ? unir(rutas) : rutas[v];
+          const img = ruta && await mapaImagen(ruta);
           if (img) { sitio(119); doc.addImage(img, 'JPEG', 15, y, 180, 117); y += 121; }
           else { sinMapa = true; escribir('(Mapa no disponible. Usa el archivo GPX.)', 10); }
         } else if (tipo === 'h1') { escribir(v, 20, true); y += 3; }
@@ -1338,13 +1365,13 @@
         else if (tipo === 'h3') { y += 2; sitio(14); escribir(v, 11, true); }
         else escribir(tipo === 'li' ? '- ' + v : v, 10);
       }
-      rutas.forEach((r, i) => {
+      (esMonitor() ? rutas : []).forEach((r, i) => {
         y += 5; sitio(30); escribir(`Puntos de paso del recorrido ${i + 1}`, 12, true);
         puntosDePaso(r).forEach(f => escribir(f, 9));
       });
       y += 5;
       escribir('Documento orientativo: confirmar recorrido, meteorología, permisos y refugios antes de salir. ' +
-        'Datos: © OpenStreetMap, BRouter, Open-Meteo.com, IGN España, Wikipedia.', 8);
+        'Datos: © OpenStreetMap, BRouter, Open-Meteo.com, IGN España.', 8);
       const archivo = new File([doc.output('blob')], 'dossier-ruta.pdf', { type: 'application/pdf' });
       listo.innerHTML = `<p><b>Documento listo</b>${sinMapa ? ' (algún mapa no se pudo incluir)' : ''}.</p>` +
         '<button type="button" id="bajar">⬇ Descargar PDF</button><button type="button" class="suave" id="enviar">📤 Compartir</button>';
@@ -1368,7 +1395,7 @@
   }
 
   function crearWord() {
-    const puntos = guardadas.flatMap((r, i) => [['h3', `Puntos de paso del recorrido ${i + 1}`],
+    const puntos = (esMonitor() ? guardadas : []).flatMap((r, i) => [['h3', `Puntos de paso del recorrido ${i + 1}`],
       ...puntosDePaso(r).map(f => ['p', f])]);
     const cuerpo = bloques().concat(puntos).filter(b => b[0] !== 'mapa').map(([t, v]) => {
       const tag = t === 'li' ? 'p' : t;
