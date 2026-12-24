@@ -147,7 +147,7 @@
   .horas div { flex: 0 0 70px; text-align: center; background: var(--campo); border-radius: 12px; padding: 8px 2px; font-size: 0.85rem; }
   .horas i { display: block; font-size: 1.6rem; font-style: normal; }
   .etapa { border-left: 4px solid var(--sol); padding-left: 10px; margin: 10px 0; }
-  #otra { display: block; }
+  #otra, #reset { display: block; }
 
   #pestanas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; position: sticky; top: 8px; z-index: 1000;
     background: var(--caja); border: 1px solid var(--borde); border-radius: 18px; padding: 6px; margin-bottom: 14px; }
@@ -174,7 +174,7 @@
   .mapaSeguir { flex: 1; min-height: 200px; }
   @media (prefers-reduced-motion: reduce) { button:active { transform: none; } }
   @media print {
-    header, #pasos, form, #pestanas, #otra, .elegir, button { display: none !important; }
+    header, #pasos, form, #pestanas, #otra, #reset, .elegir, button { display: none !important; }
     #resumen { display: block; }
     #resumen .tarjeta[hidden] { display: block !important; }
     #resumen > .aparte { position: static; visibility: visible; width: auto; }
@@ -284,7 +284,8 @@
     <button type="button" data-ver="dossier"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6ZM14 3v5h5M9 13h7M9 17h7"/></svg><span>Dossier</span></button>
   </nav>
   <div id="resumen" role="status"></div>
-  <button type="button" class="suave" id="otra" hidden>↺ Nueva búsqueda</button>
+  <button type="button" class="suave" id="otra" hidden>Cambiar esta ruta</button>
+  <button type="button" class="suave" id="reset" hidden>Empezar de cero</button>
 </main>
 
 <script>
@@ -816,21 +817,9 @@
     campo('fecha').value ||= dia(1);
   }
 
-  // Recuerda lo último que escribiste en este móvil
-  const CAMPOS = ['salida', 'destino', 'personas', 'hora'];
-  try {
-    const antes = JSON.parse(localStorage.getItem('ultimaRuta'));
-    if (antes) {
-      CAMPOS.forEach(id => { campo(id).value = antes.valores[id]; });
-      Object.assign(marcas, antes.marcas);
-    }
-  } catch { /* primera vez */ }
-  formulario.addEventListener('submit', () => {
-    try {
-      localStorage.setItem('ultimaRuta', JSON.stringify({ marcas,
-        valores: Object.fromEntries(CAMPOS.map(id => [id, campo(id).value])) }));
-    } catch { /* sin almacenamiento */ }
-  });
+  // Cada vez que se entra, el formulario empieza vacío
+  try { localStorage.removeItem('ultimaRuta'); } catch { /* sin almacenamiento */ }
+  formulario.setAttribute?.('autocomplete', 'off');
 
   // --- Pasos y pestañas ---
   const $ = id => document.getElementById(id);
@@ -842,7 +831,7 @@
     if (formulario) formulario.hidden = n === 3;
     document.body?.classList.toggle('resultado', n === 3);
     if (n === 3) window.scrollTo?.(0, 0);
-    if ($('pestanas')) { $('pestanas').hidden = n !== 3; $('otra').hidden = n !== 3; }
+    if ($('pestanas')) { $('pestanas').hidden = n !== 3; $('otra').hidden = n !== 3; $('reset').hidden = n !== 3; }
     if (n < 3) { resumen.textContent = ''; window.scrollTo?.(0, 0); }
   }
 
@@ -871,6 +860,8 @@
     $('siguiente').onclick = siguiente;
     $('atras').onclick = () => irAPaso(1);
     $('otra').onclick = () => irAPaso(1);
+    // Recargar sin el plan de la dirección deja todo en blanco
+    $('reset').onclick = () => location.replace(location.pathname);
     todos('#salida, #destino').forEach(x => x.addEventListener('keydown', e => {
       if (e.key === 'Enter') { e.preventDefault(); siguiente(); }
     }));
