@@ -191,7 +191,7 @@
   }
 
   // ---------- Guardar y compartir planes ----------
-  const CAMPOS = ['salida', 'destino', 'personas', 'hora', 'dias', 'noche', 'ritmo', 'kmdia', 'maxsube', 'rumbo'];
+  const CAMPOS = ['salida', 'destino', 'personas', 'peso', 'hora', 'dias', 'noche', 'ritmo', 'kmdia', 'maxsube', 'rumbo'];
 
   function estado() {
     const valores = {};
@@ -278,7 +278,7 @@
       resumen.innerHTML = tarjeta('Ruta importada', `<p><b>${limpio(nombre)}</b></p>` +
           (sinAltura ? '<p><strong>⚠️ El archivo no trae alturas: desniveles y tiempos no son fiables.</strong></p>' : '')) +
         ficha(ruta, alt, 1) +
-        tarjeta('Mochila por persona', mochila(horasAndando, alt.alta > 1500, false) + extraMonitor());
+        tarjeta('Mochila por persona', mochila(horasAndando, alt.alta > 1500, false, ruta.distance / 1000, alt.sube, 1, 1) + extraMonitor());
       irAPaso(3);
       repartir();
       const mapa = L.map(todos('.mapaR')[0]);

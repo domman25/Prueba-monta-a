@@ -239,12 +239,15 @@
       <label for="maxsube">Subida máxima cómoda por día (m)</label>
       <input id="maxsube" type="number" min="100" max="2000" step="50" value="600">
       <label for="rumbo">¿Hacia dónde queréis ir?</label>
-      <select id="rumbo"><option value="180">Sur</option><option value="0">Norte</option>
+      <select id="rumbo"><option value="">Me da igual</option><option value="180">Sur</option><option value="0">Norte</option>
         <option value="90">Este</option><option value="270">Oeste</option></select>
       <label>Sitios por donde pasar (opcional)</label>
       <p><small>Si dejas un hueco vacío, la app propone el sitio. Puedes escribir un pueblo, refugio o coordenadas.</small></p>
       <div id="puntosDia"></div>
     </div>
+
+    <label for="peso">Peso medio de cada persona (kg)</label>
+    <input id="peso" type="number" inputmode="numeric" min="30" max="130" value="70">
 
     <label for="ritmo">Ritmo del grupo</label>
     <select id="ritmo"><option value="1.25">Tranquilo</option><option value="1" selected>Normal</option>
@@ -402,34 +405,83 @@
       `<div class="horas">${horasDia}</div>`;
   }
 
-  // 4. Comida, agua y peso por persona (adulto medio de 70 kg)
-  function mochila(h, frio, calor) {
-    const gasto = Math.round(6 * 70 * h * (frio ? 1.1 : 1) / 50) * 50;
-    const objetivo = Math.max(500, Math.round(h * 250));
-    const bocatas = h > 3 ? Math.ceil(h / 5) : 0;
-    const fruta = Math.max(1, Math.round(h / 3));
-    const secos = Math.max(30, Math.round(h / 2) * 30);
-    const barritas = Math.max(1, Math.ceil((objetivo - bocatas * 400 - fruta * 100 - secos * 6) / 150));
-    const agua = Math.max(1, Math.ceil(h * (calor ? 0.7 : 0.5) * 2) / 2);
-    const comida = [
-      bocatas && [`${bocatas} bocadillo(s)`, bocatas * 150, bocatas * 400],
-      [`${fruta} pieza(s) de fruta`, fruta * 120, fruta * 100],
-      [`Frutos secos, ${secos} g`, secos, secos * 6],
-      [`${barritas} barrita(s)`, barritas * 40, barritas * 150]
-    ].filter(Boolean);
-    const equipo = [['Mochila', 900], ['Chubasquero cortavientos', 350], ['Ropa de abrigo', 600],
-      ['Frontal', 100], ['Móvil', 200], ['Botiquín', 250]];
-    if (frio) equipo.push(['Gorro y guantes', 150], ['Manta térmica', 60]);
-    const kcal = comida.reduce((t, x) => t + x[2], 0);
-    const lista = l => '<ul class="lista">' + l.map(x =>
-      `<li><label><input type="checkbox"><span>${x[0]}</span></label></li>`).join('') + '</ul>';
-    return '<div class="cifras">' +
-      `<div><b>${gasto} kcal</b><span>Gasto caminando</span></div>` +
-      `<div><b>${kcal} kcal</b><span>Comida que llevas</span></div>` +
-      `<div><b>${agua} L</b><span>Agua</span></div>` +
-      '</div>' +
-      '<h3>Comida</h3>' + lista(comida) + '<h3>Equipo</h3>' + lista(equipo) +
-      '<p>Además, botas puestas y mapa descargado. Estimación por persona.</p>';
+  // 4. Lo que necesita cada persona al día y qué comprar
+  function necesidades(km, sube, frio) {
+    const peso = Math.min(130, Math.max(30, Number(valor('peso')) || 70));
+    const ruta = (peso + 8) * (0.75 * km + 0.0095 * sube);
+    const total = Math.round((peso * 31 + ruta) * (frio ? 1.05 : 1) / 50) * 50;
+    const prote = Math.round(peso * 1.4), grasa = Math.round(total * 0.3 / 9);
+    const carbos = Math.round((total - prote * 4 - grasa * 9) / 4);
+    return { total, ruta, prote, grasa, carbos };
+  }
+
+  const cifrasComida = (n, agua) => '<div class="cifras">' + cifra(`${n.total} kcal`, 'Energía del día') +
+    cifra(`${n.carbos} g`, 'Carbohidratos') + cifra(`${n.prote} g`, 'Proteína') + cifra(`${n.grasa} g`, 'Grasas') +
+    (agua ? cifra(`${agua} L`, 'Agua andando') : '') + '</div>';
+
+  const casillas = l => '<ul class="lista">' + l.map(x =>
+    `<li><label><input type="checkbox"><span>${x}</span></label></li>`).join('') + '</ul>';
+
+  // [nombre, gramos por persona, carbos, proteína, grasa (por 100 g), gramos por unidad]
+  const DIA_SUELTO = [
+    ['Pan para bocadillo', 120, 50, 9, 3],
+    ['Queso curado', 40, 1, 30, 35],
+    ['Lomo embuchado, jamón o fuet', 40, 1, 35, 20],
+    ['piezas de fruta (plátano o manzana)', 300, 15, 1, 0, 150],
+    ['Frutos secos', 40, 20, 18, 50],
+    ['Orejones, pasas o dátiles', 40, 65, 3, 0],
+    ['barritas de cereales', 60, 65, 7, 14, 30]
+  ];
+  const VARIOS_DIAS = [
+    ['Avena (desayuno)', 80, 60, 13, 7],
+    ['Leche en polvo (desayuno)', 40, 39, 26, 27],
+    ['Pan de molde o tortillas de trigo', 200, 50, 9, 3],
+    ['Queso curado', 40, 1, 30, 35],
+    ['Lomo embuchado, jamón o fuet', 30, 1, 35, 20],
+    ['Cuscús (cena)', 170, 72, 12, 2],
+    ['latas pequeñas de atún (cena)', 60, 0, 24, 10, 60],
+    ['Aceite de oliva', 15, 0, 0, 100],
+    ['Orejones, pasas o dátiles', 90, 65, 3, 0],
+    ['Frutos secos', 40, 20, 18, 50],
+    ['barritas de cereales', 60, 65, 7, 14, 30],
+    ['Chocolate', 30, 45, 8, 35]
+  ];
+  const kcalDe = (m, i) => m[1] * (m[2] * 4 + m[3] * 4 + m[4] * 9) / 100 * i;
+
+  function compra(n, dias, personas) {
+    const varios = dias > 1, menu = varios ? VARIOS_DIAS : DIA_SUELTO;
+    const base = menu.reduce((t, m) => t + kcalDe(m, 1), 0);
+    // En un día solo se lleva la comida de la ruta; en varios, todo
+    const factor = Math.max(0.7, (varios ? n.total : n.ruta + 500) / base);
+    const veces = Math.max(1, dias) * Math.max(1, personas);
+    const lineas = menu.map(([nombre, g, , , , unidad]) => {
+      const total = g * factor * veces;
+      if (unidad) return `${Math.ceil(total / unidad)} ${nombre}`;
+      return `${nombre}: ${total >= 1000 ? (total / 1000).toFixed(1).replace('.', ',') + ' kg' : Math.ceil(total / 10) * 10 + ' g'}`;
+    });
+    const aporta = i => Math.round(menu.reduce((t, m) => t + m[1] * m[i] / 100, 0) * factor);
+    return `<h3>Qué comprar (${personas} pers., ${dias} día${dias > 1 ? 's' : ''})</h3>` + casillas(lineas) +
+      `<p>Por persona${varios ? ' y día' : ''} la lista aporta unos ${aporta(2)} g de carbohidratos, ` +
+      `${aporta(3)} g de proteína y ${aporta(4)} g de grasa.</p>` +
+      (varios ? '<p>El cuscús solo necesita agua caliente (o 30 minutos en agua fría). ' +
+        'Si cenáis en un refugio, quitad lo de la cena.</p>'
+        : '<p>Es la comida para la ruta. El desayuno y la cena, en casa.</p>') +
+      '<p><small>Si hay alergias o sois vegetarianos, cambiad por hummus, legumbres o frutos secos. ' +
+      'Cantidades orientativas.</small></p>';
+  }
+
+  const aguaDe = (h, calor) => Math.max(1, Math.ceil(h * (calor ? 0.7 : 0.5) * 2) / 2);
+
+  function equipo(frio) {
+    const l = ['Mochila', 'Chubasquero cortavientos', 'Ropa de abrigo', 'Frontal', 'Móvil', 'Botiquín'];
+    if (frio) l.push('Gorro y guantes', 'Manta térmica');
+    return '<h3>Equipo</h3>' + casillas(l) + '<p>Además, botas puestas y mapa descargado.</p>';
+  }
+
+  function mochila(h, frio, calor, km, sube, dias, personas) {
+    const n = necesidades(km, sube, frio);
+    return '<h3>Lo que necesita cada persona al día</h3>' + cifrasComida(n, aguaDe(h, calor)) +
+      compra(n, dias, personas) + equipo(frio);
   }
 
   const cifra = (valorCifra, nombre) =>
@@ -604,7 +656,8 @@
           '<p><small>💧 probabilidad de lluvia · 💨 rachas en km/h</small></p>' +
           (frio ? '<p><strong>Posible frío o nieve: consulta AEMET y valora crampones.</strong></p>' : '')) +
         tarjeta(`Mochila por persona (${bucle ? 'circular' : 'solo ida'}, sois ${personas})`,
-          mochila(porDia, frio, calor) + noches() + extraMonitor()) +
+          mochila(porDia, frio, calor, base.distance / 1000 / Number(valor('dias') || 1),
+            altBase.sube / Number(valor('dias') || 1), Number(valor('dias') || 1), personas) + noches() + extraMonitor()) +
         tarjeta('Dónde dejar el coche', textoCoche(coches, inicio)) + extras +
         `<p><small>Cálculos aproximados. No asegura que el camino sea seguro.
         Datos: © OpenStreetMap, BRouter, Open-Meteo.com</small></p>`;
@@ -891,7 +944,7 @@
     const dias = Number(valor('dias') || 1);
     if (dias === 1) return '';
     const equipo = valor('noche') === 'refugio' ? 'saco o saco sábana y tapones' : 'saco de montaña, esterilla y funda de vivac';
-    return `<p><b>Son ${dias} días:</b> las cantidades de arriba son por día. Añade ${equipo}, ` +
+    return `<p><b>Son ${dias} días:</b> la compra ya es para todos. Añade ${equipo}, ` +
       'ropa seca, hornillo si vas a cocinar y un plan para reponer agua.</p>';
   }
 
@@ -906,10 +959,9 @@
       const plan = dias > 1 ? etapas(ruta, lista, dias, noche) : [];
       if (extras[n]) {
         extras[n].innerHTML = (plan.length ? '<h3>Etapas</h3>' + plan.map(x => x.html).join('') : '') +
-          '<h3>Refugios en el camino</h3>' +
-          (refugios === null ? '<p>El buscador de refugios no responde.</p>'
-            : !lista.length ? '<p>No hay refugios con nombre cerca de esta ruta.</p>' + (sinNombre ? avisoRefugios : '')
-            : '<ul>' + lista.map(r => `<li><b>${limpio(r.nombre)}</b>: ${r.tipo}, km ${r.km.toFixed(1)}, a ${r.metros} m` +
+          (refugios === null ? '<h3>Refugios en el camino</h3><p>El buscador de refugios no responde.</p>'
+            : !lista.length ? ''
+            : '<h3>Refugios en el camino</h3><ul>' + lista.map(r => `<li><b>${limpio(r.nombre)}</b>: ${r.tipo}, km ${r.km.toFixed(1)}, a ${r.metros} m` +
               `${r.gestor ? '. Gestiona: ' + limpio(r.gestor) : ''}${r.telefono ? '. Tel. ' + limpio(r.telefono) : ''}</li>`).join('') +
               '</ul><p><small>Confirma que esté abierto y reserva antes de ir.</small></p>' + (sinNombre ? avisoRefugios : '')) +
           (dias > 1 && noche !== 'refugio' ? '<p><strong>Vivac: no puedo confirmar que sea legal aquí. Las normas cambian según la comunidad y el espacio protegido: pregunta a su consejería de medio ambiente o al ayuntamiento. No cuentes con poder montar tienda.</strong></p>' : '');
@@ -1017,9 +1069,20 @@
       vias.push(await lugarDe('via' + n));
       fines.push(n < dias ? await lugarDe('fin' + n) : base);
     }
-    const rumbo = Number($('rumbo').value);
+    const elegido = $('rumbo').value;
+    let rumbo = Number(elegido);
     let radio = kmdia * dias / 1.35 / (2 * Math.PI), mejor;
-    const zona = await lugaresZona(proyectar(base, rumbo, radio), Math.min(radio * 2000 + 3000, 30000));
+    const zona = await lugaresZona(elegido ? proyectar(base, rumbo, radio) : base,
+      Math.min(radio * 2000 + 3000, 30000));
+    if (!elegido) {
+      // Sin preferencia: hacia donde haya más pueblos y refugios
+      const cuantos = r => {
+        const c = proyectar(base, r, radio);
+        return (zona || []).filter(x => (x.dormir || x.clase === 'pueblo') &&
+          metrosEntre([x.lon, x.lat], [c.lon, c.lat]) < radio * 1300).length;
+      };
+      rumbo = [180, 0, 90, 270].sort((a, b) => cuantos(b) - cuantos(a))[0];
+    }
 
     for (let intento = 0; intento < 4; intento++) {
       const centro = proyectar(base, rumbo, radio);
@@ -1069,7 +1132,7 @@
 
       resumen.textContent = 'Mirando el tiempo y el aparcamiento…';
       const coches = await aparcamientos(base);
-      let cuerpo = '', partes = '', mochilas = '', frio = false, texto = `Travesía desde ${base.nombre}. Somos ${personas}.`;
+      let cuerpo = '', partes = '', mochilas = '', frio = false, suma = { total: 0, ruta: 0 }, texto = `Travesía desde ${base.nombre}. Somos ${personas}.`;
       for (const [i, e] of plano.etapas.entries()) {
         const alt = desniveles(e.ruta.geometry.coordinates);
         const km = e.ruta.distance / 1000, andando = (km / 4 + alt.sube / 600) * ritmo();
@@ -1100,12 +1163,15 @@
             (pueblos.length ? `<p><b>${esMonitor() ? 'Pueblos para compra o evacuación' : 'Pasas por'}:</b> ` +
               pueblos.slice(0, 5).map(x => limpio(x.nombre) + (esMonitor() ? ` (km ${x.km.toFixed(1)})` : '')).join(', ') + '</p>' : '') +
             (refugios.length ? '<h3>Refugios</h3><ul>' + refugios.map(x =>
-              `<li>${limpio(x.nombre)}: ${x.tipo}, km ${x.km.toFixed(1)}</li>`).join('') + '</ul>' : '') +
-            (sinNombre ? avisoRefugios : '')) +
+              `<li>${limpio(x.nombre)}: ${x.tipo}, km ${x.km.toFixed(1)}</li>`).join('') + '</ul>' +
+              (sinNombre ? avisoRefugios : '') : '')) +
           `<button type="button" class="suave" data-gpx="${indice}">⬇ GPX del día ${i + 1}</button>`);
         partes += parte(`Día ${i + 1} (${dia})`, t);
-        mochilas += `<h3>Día ${i + 1}</h3>` + mochila(andando, frioDia, t?.daily?.temperature_2m_max[0] > 22)
-          .split('<h3>Equipo</h3>')[0];
+        const n = necesidades(km, alt.sube, frioDia);
+        suma.total += n.total;
+        suma.ruta += n.ruta;
+        mochilas += `<h3>Día ${i + 1}: lo que necesita cada persona</h3>` +
+          cifrasComida(n, aguaDe(andando, t?.daily?.temperature_2m_max[0] > 22));
       }
       plan = texto;
       resumen.innerHTML =
@@ -1117,6 +1183,7 @@
           '<button type="button" class="suave" data-total>⬇ GPX de todo el recorrido</button>') +
         tarjeta('Parte del tiempo', partes) +
         tarjeta('Mochila por persona (adulto)', (esMonitor() ? '<p>Cantidades para un adulto: ajustadlas si hay menores.</p>' : '') + mochilas +
+          compra({ total: suma.total / dias, ruta: suma.ruta / dias }, dias, personas) +
           '<h3>Para dormir</h3><p>' + (noche === 'refugio' ? 'Saco o saco sábana' : 'Saco, esterilla y funda de vivac') +
           ', ropa seca y frontal.</p>' + extraMonitor()) +
         tarjeta('Dónde dejar el coche', textoCoche(coches, base));
