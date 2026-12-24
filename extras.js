@@ -166,10 +166,29 @@
     const barra = crear('div', '', 'barraSeguir');
     const info = crear('p', 'Pulsa «Empezar» para ver dónde estás.');
     const caja = crear('div', '', 'mapaSeguir');
-    let mapa, yo, vigia, despierta;
+    let mapa, yo, vigia, despierta, hecho = 0, fuera = false, ultimoAviso = 0, hito = 0, voz = true;
+    // En iPhone no hay vibración en la web: la voz es lo que avisa
+    const decir = t => {
+      if (!voz || !window.speechSynthesis) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(t);
+      u.lang = 'es-ES';
+      speechSynthesis.speak(u);
+    };
+    // En circulares el principio y el final se juntan: manda el punto más próximo a lo ya andado
+    const situar = (pos, margen) => {
+      let cerca = { m: Infinity, i: 0 }, sigue = null;
+      c.forEach((q, i) => {
+        const m = metrosEntre(pos, q);
+        if (m < cerca.m) cerca = { m, i };
+        if (m <= margen && (!sigue || Math.abs(km[i] - hecho) < Math.abs(km[sigue.i] - hecho))) sigue = { m, i };
+      });
+      return sigue || { m: Math.min(cerca.m, aRuta(pos, c, km).m), i: cerca.i };
+    };
     const cerrar = () => {
       if (vigia !== undefined) navigator.geolocation.clearWatch(vigia);
       despierta?.release().catch(() => {});
+      window.speechSynthesis?.cancel();
       mapa?.remove();
       capa.remove();
     };
@@ -177,15 +196,34 @@
       if (!navigator.geolocation) { info.textContent = 'Este navegador no da la posición.'; return; }
       if (vigia !== undefined) return;
       info.textContent = 'Buscando señal GPS…';
+      decir('Empezamos la ruta');
       try { despierta = await navigator.wakeLock?.request('screen'); } catch { /* opcional */ }
       vigia = navigator.geolocation.watchPosition(p => {
-        const pos = [p.coords.longitude, p.coords.latitude], d = aRuta(pos, c, km);
+        const pos = [p.coords.longitude, p.coords.latitude];
         const margen = Math.max(60, p.coords.accuracy);
-        info.textContent = d.m > margen
-          ? `⚠️ Estás a ${Math.round(d.m)} m de la ruta`
-          : `Hechos ${d.km.toFixed(1)} km · quedan ${(total - d.km).toFixed(1)} km`;
-        capa.classList.toggle('fuera', d.m > margen);
-        if (d.m > margen) navigator.vibrate?.(300);
+        const d = situar(pos, margen), ahora = Date.now();
+        if (d.m > margen) {
+          info.textContent = `⚠️ Estás a ${Math.round(d.m)} m de la ruta`;
+          if (!fuera || ahora - ultimoAviso > 60000) {
+            navigator.vibrate?.([400, 150, 400]);
+            decir(`Atención, te has salido de la ruta. Estás a ${Math.round(d.m)} metros`);
+            ultimoAviso = ahora;
+          }
+        } else {
+          hecho = km[d.i];
+          const quedan = total - hecho;
+          let sube = 0;
+          try { sube = desniveles(c.slice(d.i)).sube; } catch { /* sin alturas */ }
+          const min = Math.round((quedan / 4.5 + sube / 600) * ritmo() * 60);
+          info.textContent = `Hechos ${hecho.toFixed(1)} km · quedan ${quedan.toFixed(1)} km, +${Math.round(sube)} m, unos ${Math.floor(min / 60)} h ${min % 60} min`;
+          if (fuera) decir('Ya estás otra vez en la ruta');
+          else if (Math.floor(hecho) > hito) {
+            hito = Math.floor(hecho);
+            decir(`Llevas ${hito} kilómetros. Quedan ${quedan.toFixed(1).replace('.', ',')}`);
+          }
+        }
+        fuera = d.m > margen;
+        capa.classList.toggle('fuera', fuera);
         if (!mapa) return;
         if (!yo) yo = L.circleMarker([0, 0], { radius: 9, color: '#fff', fillColor: '#1c6dd0', fillOpacity: 1 }).addTo(mapa);
         yo.setLatLng([pos[1], pos[0]]);
@@ -194,7 +232,12 @@
       { enableHighAccuracy: true, maximumAge: 5000 });
     };
     const aviso = crear('small', 'Mantén la pantalla encendida: con ella apagada el móvil no sigue la ruta.');
-    barra.append(crear('b', titulo), info, boton('▶ Empezar', empezar, ''),
+    const sonido = boton('🔊 Voz activada', () => {
+      voz = !voz;
+      if (!voz) window.speechSynthesis?.cancel();
+      sonido.textContent = voz ? '🔊 Voz activada' : '🔇 Voz apagada';
+    });
+    barra.append(crear('b', titulo), info, boton('▶ Empezar', empezar, ''), sonido,
       boton('⬇ Guardar mapa sin cobertura', () => guardarTeselas(c, aviso)), boton('✕ Cerrar', cerrar), aviso);
     capa.append(barra, caja);
     document.body.append(capa);

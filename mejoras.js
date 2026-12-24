@@ -290,20 +290,7 @@
 
   window.planSinCobertura = { hojas, verPlan };
 
-  // ---------- AEMET: avisos oficiales (con la clave del usuario) ----------
-  const clave = n => { try { return localStorage.getItem(n) || ''; } catch { return ''; } };
-
-  function ficheros(bytes) {
-    const lista = [], texto = new TextDecoder();
-    for (let i = 0; i + 512 <= bytes.length;) {
-      const tam = parseInt(texto.decode(bytes.subarray(i + 124, i + 136)).replace(/\0/g, '').trim(), 8);
-      if (!bytes[i] || !Number.isFinite(tam)) break;
-      lista.push(texto.decode(bytes.subarray(i + 512, i + 512 + tam)));
-      i += 512 + Math.ceil(tam / 512) * 512;
-    }
-    return lista;
-  }
-
+  // ---------- AEMET: avisos oficiales (los deja GitHub cada pocas horas) ----------
   function dentro(p, poligono) {
     let si = false;
     for (let i = 0, j = poligono.length - 1; i < poligono.length; j = i++) {
@@ -325,33 +312,8 @@
     }
   }
 
-  // Con la clave propia, directamente desde AEMET
-  async function conClave(k) {
-    const d = await pedir('https://opendata.aemet.es/opendata/api/avisos_cap/ultimoelaborado/area/esp?api_key=' + encodeURIComponent(k));
-    if (!d.datos) throw new Error(d.descripcion || 'sin datos');
-    const r = await fetch(d.datos);
-    let bytes = new Uint8Array(await r.arrayBuffer());
-    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-      const flujo = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-      bytes = new Uint8Array(await new Response(flujo).arrayBuffer());
-    }
-    const xmls = ficheros(bytes);
-    if (!xmls.length) throw new Error('formato');
-    const avisos = [];
-    xmls.forEach(x => {
-      new DOMParser().parseFromString(x, 'text/xml').querySelectorAll('info').forEach(info => {
-        const dato = n => info.querySelector(n)?.textContent || '';
-        if (!dato('language').startsWith('es') || dato('severity') === 'Minor') return;
-        avisos.push({ titulo: dato('headline'), desde: (dato('onset') || dato('effective')).slice(0, 10),
-          hasta: dato('expires').slice(0, 10), poligonos: [...info.querySelectorAll('area polygon')]
-            .map(p => p.textContent.trim().split(/\s+/).map(q => q.split(',').map(Number).reverse())) });
-      });
-    });
-    return { actualizado: new Date().toISOString(), avisos };
-  }
-
   async function aemet(rutas) {
-    const k = clave('claveAemet'), fecha = valor('fecha');
+    const fecha = valor('fecha');
     if (!fecha) return;
     const fin = sumar(fecha, (Number(valor('dias')) || 1) - 1);
     const t = nuevaTarjeta('Avisos de AEMET', 'tiempo');
@@ -359,7 +321,7 @@
     texto.innerHTML = '<p>Consultando avisos oficiales…</p>';
     t.append(texto);
     try {
-      const d = await publicados() || (k ? await conClave(k) : null);
+      const d = await publicados();
       if (!d) throw new Error('sin avisos');
       const c = rutas.flatMap(x => x.geometry.coordinates);
       const muestra = c.filter((_, i) => i % Math.max(1, Math.floor(c.length / 25)) === 0);
@@ -373,38 +335,6 @@
     }
   }
 
-  // ---------- Panel de claves ----------
-  function panel() {
-    const d = crear('details', '', 'claves-propias');
-    d.append(crear('summary', 'Conectar AEMET y Mapbox (opcional)'),
-      crear('p', 'Las claves se guardan solo en este móvil, no se publican ni van en los enlaces.'));
-    [['claveAemet', 'Clave de AEMET OpenData', 'https://opendata.aemet.es/centrodedescargas/altaUsuario', 'Pedir clave (llega al correo)'],
-     ['claveMapbox', 'Token público de Mapbox (empieza por pk.)', 'https://console.mapbox.com/account/access-tokens/', 'Crear token']]
-      .forEach(([id, nombre, url, enlace]) => {
-        const et = crear('label', nombre);
-        et.htmlFor = id;
-        const i = crear('input');
-        i.id = id;
-        i.type = 'password';
-        i.autocomplete = 'off';
-        i.value = clave(id);
-        i.onchange = () => {
-          const v = i.value.trim();
-          const vale = id !== 'claveMapbox' || !v || v.startsWith('pk.');
-          aviso.textContent = vale ? 'Guardado en este móvil.' : 'Ese no vale: tiene que empezar por pk.';
-          if (vale) try { v ? localStorage.setItem(id, v) : localStorage.removeItem(id); } catch { aviso.textContent = 'No se puede guardar.'; }
-        };
-        const a = crear('a', enlace);
-        a.href = url;
-        a.target = '_blank';
-        a.rel = 'noopener';
-        d.append(et, i, a);
-      });
-    const aviso = crear('small');
-    d.append(crear('br'), aviso);
-    document.querySelector('.paso[data-paso="1"]').append(d);
-  }
-
   const anterior = finalizar;
   finalizar = async titulo => {
     const rutas = guardadas.slice();
@@ -415,7 +345,8 @@
     const tareas = [window.avisoNieve, aemet(rutas), senderosOficiales(rutas), abandonos(rutas)];
     await Promise.allSettled([listo, ...tareas]);
   };
-  panel();
+  // Ya no se usan claves en el móvil: se borran las que se guardaron
+  try { ['claveAemet', 'claveMapbox'].forEach(k => localStorage.removeItem(k)); } catch { /* sin almacenamiento */ }
   // Las licencias de los datos obligan a citarlos: una sola línea al final
   document.body.append(crear('p', 'Datos: © OpenStreetMap · BRouter · Open-Meteo · IGN · FEDME · AEMET', 'creditos'));
 })();

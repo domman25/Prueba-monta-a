@@ -188,7 +188,6 @@
   .plan > button { margin: 0 0 10px; }
   .hojas { display: grid; gap: 12px; max-width: 700px; margin: 0 auto; }
   .hojas .lista label { pointer-events: none; }
-  .claves-propias a { display: block; margin-top: 4px; }
   .lote { border-left: 4px solid var(--sol); padding-left: 10px; margin: 8px 0; }
   .lote p { margin: 4px 0; }
   .creditos { text-align: center; font-size: .7rem; opacity: .55; margin: 16px 12px 90px; }
@@ -197,6 +196,11 @@
   .propuesta > div { flex: 1; }
   .propuesta p { margin: 2px 0 6px; }
   .semana { list-style: none; padding: 0; }
+  .vuelo { position: fixed; inset: 0; z-index: 3500; background: #0d2b22; display: flex; flex-direction: column; }
+  .vuelo .lienzo { flex: 1; min-height: 0; }
+  .vuelo .mandos { display: flex; gap: 8px; align-items: center; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--fondo); }
+  .vuelo .mandos p { flex: 1; margin: 0; }
+  .vuelo .mandos button { width: auto; margin: 0; }
 </style>
 </head>
 <body>
@@ -310,25 +314,9 @@
   const boton = formulario.querySelector('button[type=submit]');
 
   // Busca un lugar en Photon (datos de OpenStreetMap)
-  // Buscador de Mapbox, solo si en este móvil se ha puesto un token
-  async function mapbox(texto, limite) {
-    try {
-      const token = localStorage.getItem('claveMapbox');
-      if (!token) return null;
-      const d = await pedir('https://api.mapbox.com/search/searchbox/v1/forward?country=es&language=es' +
-        `&limit=${limite}&q=${encodeURIComponent(texto)}&access_token=${encodeURIComponent(token)}`);
-      return d.features.map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
-        nombre: [f.properties.name, f.properties.place_formatted].filter(Boolean).join(', ') }));
-    } catch {
-      return null;
-    }
-  }
-
   async function buscarLugar(texto) {
     const c = coordenadas(texto);
     if (c) return c;
-    const conClave = await mapbox(texto, 1);
-    if (conClave?.length) return conClave[0];
     const respuesta = await fetch(
       'https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(texto));
     if (!respuesta.ok) throw new Error('El buscador no responde.');
@@ -924,14 +912,11 @@
       if (texto.length < 3) return;
       espera = setTimeout(async () => {
         try {
-          let sitios = await mapbox(texto, 5);
-          if (!sitios?.length) {
-            const d = await pedir('https://photon.komoot.io/api/?limit=5&bbox=-18.5,27.4,4.6,44.1&q=' + encodeURIComponent(texto));
-            sitios = d.features.map(f => {
-              const q = f.properties, [lon, lat] = f.geometry.coordinates;
-              return { lat, lon, nombre: [...new Set([q.name, q.city, q.county, q.state])].filter(Boolean).join(', ') };
-            });
-          }
+          const d = await pedir('https://photon.komoot.io/api/?limit=5&bbox=-18.5,27.4,4.6,44.1&q=' + encodeURIComponent(texto));
+          const sitios = d.features.map(f => {
+            const q = f.properties, [lon, lat] = f.geometry.coordinates;
+            return { lat, lon, nombre: [...new Set([q.name, q.city, q.county, q.state])].filter(Boolean).join(', ') };
+          });
           if (input.value.trim() !== texto) return;
           lista.textContent = '';
           sitios.forEach(({ lat, lon, nombre }) => {
@@ -1616,5 +1601,6 @@
 <script src="extras.js"></script>
 <script src="mejoras.js"></script>
 <script src="nuevas.js"></script>
+<script src="final.js"></script>
 </body>
 </html>
