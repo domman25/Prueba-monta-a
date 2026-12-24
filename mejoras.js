@@ -317,46 +317,64 @@
     return si;
   }
 
+  const PUBLICADOS = 'https://raw.githubusercontent.com/domman25/Prueba-monta-a/datos/avisos.json';
+
+  // Avisos que deja GitHub cada pocas horas; así nadie necesita clave
+  async function publicados() {
+    try {
+      const d = await pedir(PUBLICADOS);
+      return Date.now() - Date.parse(d.actualizado) < 12 * 3600e3 ? d : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // Con la clave propia, directamente desde AEMET
+  async function conClave(k) {
+    const d = await pedir('https://opendata.aemet.es/opendata/api/avisos_cap/ultimoelaborado/area/esp?api_key=' + encodeURIComponent(k));
+    if (!d.datos) throw new Error(d.descripcion || 'sin datos');
+    const r = await fetch(d.datos);
+    let bytes = new Uint8Array(await r.arrayBuffer());
+    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      const flujo = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+      bytes = new Uint8Array(await new Response(flujo).arrayBuffer());
+    }
+    const xmls = ficheros(bytes);
+    if (!xmls.length) throw new Error('formato');
+    const avisos = [];
+    xmls.forEach(x => {
+      new DOMParser().parseFromString(x, 'text/xml').querySelectorAll('info').forEach(info => {
+        const dato = n => info.querySelector(n)?.textContent || '';
+        if (!dato('language').startsWith('es') || dato('severity') === 'Minor') return;
+        avisos.push({ titulo: dato('headline'), desde: (dato('onset') || dato('effective')).slice(0, 10),
+          hasta: dato('expires').slice(0, 10), poligonos: [...info.querySelectorAll('area polygon')]
+            .map(p => p.textContent.trim().split(/\s+/).map(q => q.split(',').map(Number).reverse())) });
+      });
+    });
+    return { actualizado: new Date().toISOString(), avisos };
+  }
+
   async function aemet(rutas) {
     const k = clave('claveAemet'), fecha = valor('fecha');
-    if (!k || !fecha) return;
+    if (!fecha) return;
     const fin = sumar(fecha, (Number(valor('dias')) || 1) - 1);
     const t = nuevaTarjeta('Avisos de AEMET', 'tiempo');
     const texto = crear('div');
     texto.innerHTML = '<p>Consultando avisos oficiales…</p>';
     t.append(texto);
     try {
-      const d = await pedir('https://opendata.aemet.es/opendata/api/avisos_cap/ultimoelaborado/area/esp?api_key=' + encodeURIComponent(k));
-      if (!d.datos) throw new Error(d.descripcion || 'sin datos');
-      const r = await fetch(d.datos);
-      let bytes = new Uint8Array(await r.arrayBuffer());
-      if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-        const flujo = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-        bytes = new Uint8Array(await new Response(flujo).arrayBuffer());
-      }
-      const xmls = ficheros(bytes);
-      if (!xmls.length) throw new Error('formato');
+      const d = await publicados() || (k ? await conClave(k) : null);
+      if (!d) throw new Error('sin avisos');
       const c = rutas.flatMap(x => x.geometry.coordinates);
       const muestra = c.filter((_, i) => i % Math.max(1, Math.floor(c.length / 25)) === 0);
-      const avisos = new Set();
-      xmls.forEach(x => {
-        const doc = new DOMParser().parseFromString(x, 'text/xml');
-        doc.querySelectorAll('info').forEach(info => {
-          const dato = n => info.querySelector(n)?.textContent || '';
-          if (!dato('language').startsWith('es') || dato('severity') === 'Minor') return;
-          const desde = (dato('onset') || dato('effective')).slice(0, 10), hasta = dato('expires').slice(0, 10);
-          if (desde > fin || hasta < fecha) return;
-          const toca = [...info.querySelectorAll('area polygon')].some(p => {
-            const pol = p.textContent.trim().split(/\s+/).map(q => q.split(',').map(Number).reverse());
-            return muestra.some(m => dentro(m, pol));
-          });
-          if (toca) avisos.add(`${dato('headline')} (${desde})`);
-        });
-      });
-      texto.innerHTML = avisos.size ? '<ul>' + [...avisos].slice(0, 10).map(a => `<li><strong>${limpio(a)}</strong></li>`).join('') + '</ul>'
-        : '<p>AEMET no tiene ahora avisos para la zona en esas fechas.</p>';
+      const avisos = new Set(d.avisos
+        .filter(a => a.desde <= fin && a.hasta >= fecha && a.poligonos.some(pol => muestra.some(m => dentro(m, pol))))
+        .map(a => `${a.titulo} (${a.desde})`));
+      texto.innerHTML = (avisos.size ? '<ul>' + [...avisos].slice(0, 10).map(a => `<li><strong>${limpio(a)}</strong></li>`).join('') + '</ul>'
+        : '<p>AEMET no tiene ahora avisos para la zona en esas fechas.</p>') +
+        `<p><small>Fuente: AEMET. Consultado el ${limpio(new Date(d.actualizado).toLocaleString('es-ES'))}.</small></p>`;
     } catch {
-      texto.innerHTML = '<p><strong>No he podido leer los avisos de AEMET.</strong> Revisa la clave o mira aemet.es.</p>';
+      texto.innerHTML = '<p><strong>No he podido leer los avisos de AEMET.</strong> Míralos en aemet.es.</p>';
     }
   }
 

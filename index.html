@@ -917,12 +917,17 @@
       if (texto.length < 3) return;
       espera = setTimeout(async () => {
         try {
-          const d = await pedir('https://photon.komoot.io/api/?limit=5&bbox=-18.5,27.4,4.6,44.1&q=' + encodeURIComponent(texto));
+          let sitios = await mapbox(texto, 5);
+          if (!sitios?.length) {
+            const d = await pedir('https://photon.komoot.io/api/?limit=5&bbox=-18.5,27.4,4.6,44.1&q=' + encodeURIComponent(texto));
+            sitios = d.features.map(f => {
+              const q = f.properties, [lon, lat] = f.geometry.coordinates;
+              return { lat, lon, nombre: [...new Set([q.name, q.city, q.county, q.state])].filter(Boolean).join(', ') };
+            });
+          }
           if (input.value.trim() !== texto) return;
           lista.textContent = '';
-          d.features.forEach(f => {
-            const q = f.properties, [lon, lat] = f.geometry.coordinates;
-            const nombre = [...new Set([q.name, q.city, q.county, q.state])].filter(Boolean).join(', ');
+          sitios.forEach(({ lat, lon, nombre }) => {
             const b = document.createElement('button');
             b.type = 'button';
             b.textContent = nombre;
