@@ -45,8 +45,11 @@
     background: var(--verde); color: var(--boton);
   }
   button:disabled { opacity: 0.6; }
-  #resumen { white-space: pre-line; line-height: 1.6; border-left: 6px solid var(--verde); }
+  #resumen { line-height: 1.6; border-left: 6px solid var(--verde); }
   #resumen:empty { display: none; }
+  #resumen { overflow-wrap: anywhere; }
+  #resumen h2 { font-size: 1.15rem; margin: 20px 0 4px; }
+  #resumen a { color: var(--verde); }
 </style>
 </head>
 <body>
@@ -71,7 +74,10 @@
 
     <label for="personas">Número de personas</label>
     <input id="personas" type="number" min="1" step="1" inputmode="numeric" required>
-    <button type="submit">Buscar lugares</button>
+    <label for="fecha">Día de la ruta</label>
+    <input id="fecha" type="date" required>
+
+    <button type="submit">Calcular ruta</button>
   </form>
 
   <p id="resumen" role="status"></p>
@@ -100,33 +106,120 @@
     return { nombre, lat, lon };
   }
 
-  const describir = l => `${l.nombre} (${l.lat.toFixed(5)}, ${l.lon.toFixed(5)})`;
+  // Pide datos a un servicio de internet
+  async function pedir(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('Un servicio no responde. Prueba en un momento.');
+    return r.json();
+  }
+
+  const limpio = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+  const horas = h => {
+    const m = Math.round(h * 60);
+    return `${Math.floor(m / 60)} h ${m % 60} min`;
+  };
+
+  // Elige hasta 100 puntos del camino y pide su altura
+  async function desniveles(puntos) {
+    const n = Math.min(100, puntos.length);
+    const muestra = Array.from({ length: n },
+      (_, i) => puntos[Math.round(i * (puntos.length - 1) / (n - 1 || 1))]);
+    const datos = await pedir('https://api.open-meteo.com/v1/elevation' +
+      `?latitude=${muestra.map(c => c[1].toFixed(5))}` +
+      `&longitude=${muestra.map(c => c[0].toFixed(5))}`);
+    let sube = 0, baja = 0, base = datos.elevation[0];
+    for (const altura of datos.elevation) {
+      const d = altura - base;
+      if (Math.abs(d) < 5) continue; // ignora pequeños errores del mapa
+      if (d > 0) sube += d; else baja -= d;
+      base = altura;
+    }
+    return { sube: Math.round(sube), baja: Math.round(baja),
+             alta: Math.round(Math.max(...datos.elevation)) };
+  }
+
+  async function tiempo(lugar, fecha) {
+    try {
+      const d = (await pedir('https://api.open-meteo.com/v1/forecast' +
+        `?latitude=${lugar.lat}&longitude=${lugar.lon}` +
+        '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum,wind_gusts_10m_max' +
+        `&timezone=auto&start_date=${fecha}&end_date=${fecha}`)).daily;
+      return { max: d.temperature_2m_max[0], min: d.temperature_2m_min[0],
+               lluvia: d.precipitation_probability_max[0],
+               nieve: d.snowfall_sum[0], viento: d.wind_gusts_10m_max[0] };
+    } catch {
+      return null; // fecha demasiado lejana o pasada
+    }
+  }
+
+  const textoTiempo = t => !t || t.max === null
+    ? 'Sin previsión para esa fecha (solo hay unos 16 días).'
+    : `${t.min} a ${t.max} °C. Lluvia: ${t.lluvia ?? '?'} %. ` +
+      `Nieve: ${t.nieve ?? '?'} cm. Rachas: ${t.viento} km/h.`;
+
+  function ficha(ruta, alt, numero) {
+    const km = ruta.distance / 1000;
+    const andando = km / 4.5 + alt.sube / 600;
+    const total = andando + Math.floor(andando) * 10 / 60;
+    const esfuerzo = km + alt.sube / 100;
+    const nivel = esfuerzo < 10 ? 'Fácil' : esfuerzo < 20 ? 'Moderada' : 'Difícil';
+    const pendiente = ((alt.sube + alt.baja) / ruta.distance * 100).toFixed(1);
+    return `<h2>Ruta ${numero}: ${km.toFixed(1)} km</h2>
+      Dificultad orientativa: ${nivel}<br>
+      Desnivel: +${alt.sube} m, −${alt.baja} m, total ${alt.sube + alt.baja} m<br>
+      Pendiente media: ${pendiente} %. Altura máxima: ${alt.alta} m<br>
+      Andando: ${horas(andando)}<br>
+      Con descansos: ${horas(total)}<br>
+      ${total > 8 ? '<strong>Demasiado larga para un día.</strong><br>' : ''}`;
+  }
 
   formulario.addEventListener('submit', async evento => {
-    evento.preventDefault(); // evita que la página se recargue
-
-    const salida = valor('salida');
-    const destino = valor('destino');
-
-    if (!salida || !destino) {
-      resumen.textContent = 'Escribe el punto de salida y el destino.';
-      return;
-    }
-
+    evento.preventDefault();
+    const salida = valor('salida'), destino = valor('destino');
+    const fecha = valor('fecha'), personas = Number(valor('personas'));
     boton.disabled = true;
-    resumen.textContent = 'Buscando…';
+    resumen.textContent = 'Calculando…';
 
     try {
       const inicio = await buscarLugar(salida);
       const fin = await buscarLugar(destino);
-      resumen.textContent =
-        `Salida: ${describir(inicio)}\n` +
-        `Destino: ${describir(fin)}\n` +
-        `Personas: ${valor('personas')}.\n` +
-        'Datos: © colaboradores de OpenStreetMap';
+      const datos = await pedir(
+        'https://routing.openstreetmap.de/routed-foot/route/v1/driving/' +
+        `${inicio.lon},${inicio.lat};${fin.lon},${fin.lat}` +
+        '?overview=full&geometries=geojson&alternatives=true');
+
+      let rutas = '', n = 1, frio = false;
+      for (const ruta of datos.routes) {
+        const alt = await desniveles(ruta.geometry.coordinates);
+        if (alt.alta > 1500) frio = true;
+        rutas += ficha(ruta, alt, n++);
+      }
+
+      const t1 = await tiempo(inicio, fecha);
+      const t2 = await tiempo(fin, fecha);
+      if ([t1, t2].some(t => t && t.min !== null && t.min < 5)) frio = true;
+
+      const material = ['Botas', 'chubasquero cortavientos', 'ropa de abrigo',
+        `${personas * 2} litros de agua en total`, `comida para ${personas}`,
+        'botiquín', 'frontal', 'móvil cargado y mapa descargado'];
+      if (frio) material.push('gorro y guantes', 'manta térmica');
+
+      const coche = 'https://www.google.com/maps/search/?api=1&query=' +
+        encodeURIComponent(`aparcamiento cerca de ${inicio.lat},${inicio.lon}`);
+
+      resumen.innerHTML = `
+        <strong>${limpio(inicio.nombre)} → ${limpio(fin.nombre)}</strong>
+        ${rutas}
+        <h2>Tipo</h2>Solo ida, no circular. Para volver andando, cuenta otro trayecto.
+        <h2>El tiempo</h2>Salida: ${textoTiempo(t1)}<br>Destino: ${textoTiempo(t2)}
+        <h2>Material mínimo</h2>${material.join(', ')}.
+        ${frio ? '<br><strong>Posible frío o nieve: consulta AEMET y valora crampones.</strong>' : ''}
+        <h2>Coche</h2><a href="${coche}" target="_blank" rel="noopener">Buscar aparcamiento en la salida</a>
+        <p><small>Cálculos aproximados. No asegura que el camino sea un sendero seguro.
+        Datos: © OpenStreetMap, Open-Meteo.com</small></p>`;
     } catch (error) {
       resumen.textContent = error instanceof TypeError
-        ? 'No hay conexión con el buscador. Revisa internet.'
+        ? 'No hay conexión con un servicio. Revisa internet.'
         : error.message;
     } finally {
       boton.disabled = false;
