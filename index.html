@@ -191,6 +191,7 @@
   .claves-propias a { display: block; margin-top: 4px; }
   .lote { border-left: 4px solid var(--sol); padding-left: 10px; margin: 8px 0; }
   .lote p { margin: 4px 0; }
+  .creditos { text-align: center; font-size: .7rem; opacity: .55; margin: 16px 12px 90px; }
 </style>
 </head>
 <body>
@@ -540,8 +541,7 @@
       (varios ? '<p>El cuscús solo necesita agua caliente (o 30 minutos en agua fría). ' +
         'Si cenáis en un refugio, quitad lo de la cena.</p>'
         : '<p>Es la comida para la ruta. El desayuno y la cena, en casa.</p>') +
-      '<p><small>Si hay alergias o sois vegetarianos, cambiad por hummus, legumbres o frutos secos. ' +
-      'Cantidades orientativas.</small></p>';
+      '<p><small>Si hay alergias o sois vegetarianos, cambiad por hummus, legumbres o frutos secos.</small></p>';
   }
 
   const aguaDe = (h, calor) => Math.max(1, Math.ceil(h * (calor ? 0.7 : 0.5) * 2) / 2);
@@ -656,7 +656,7 @@
       `a ${a.metros} m. ${satelite(a, 'Ver hueco')} · <a target="_blank" rel="noopener" ` +
       `href="https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lon}">Ir</a></li>`
     ).join('') + '</ul>' : '<p>No he encontrado sitios cercanos.</p>') + entrada +
-      '<p>Comprueba las señales y no bloquees portones ni caminos.</p>';
+      '';
   }
 
   document.addEventListener?.('click', async e => {
@@ -753,8 +753,7 @@
           mochila(porDia, frio, calor, base.distance / 1000 / Number(valor('dias') || 1),
             altBase.sube / Number(valor('dias') || 1), Number(valor('dias') || 1), personas) + noches() + extraMonitor()) +
         tarjeta('Dónde dejar el coche', textoCoche(coches, inicio)) + extras +
-        `<p><small>Cálculos aproximados. No asegura que el camino sea seguro.
-        Datos: © OpenStreetMap, BRouter, Open-Meteo.com</small></p>`;
+        '';
       irAPaso(3);
       repartir();
       await completar(inicio, fin, coches);
@@ -1053,7 +1052,7 @@
             : !lista.length ? ''
             : '<h3>Refugios en el camino</h3><ul>' + lista.map(r => `<li><b>${limpio(r.nombre)}</b>: ${r.tipo}, km ${r.km.toFixed(1)}, a ${r.metros} m` +
               `${r.gestor ? '. Gestiona: ' + limpio(r.gestor) : ''}${r.telefono ? '. Tel. ' + limpio(r.telefono) : ''}</li>`).join('') +
-              '</ul><p><small>Confirma que esté abierto y reserva antes de ir.</small></p>' + (sinNombre ? avisoRefugios : '')) +
+              '</ul>' + (sinNombre ? avisoRefugios : '')) +
           (dias > 1 && noche !== 'refugio' ? '<p><strong>Vivac: no puedo confirmar que sea legal aquí. Las normas cambian según la comunidad y el espacio protegido: pregunta a su consejería de medio ambiente o al ayuntamiento. No cuentes con poder montar tienda.</strong></p>' : '');
       }
       if (!cajasMapa[n]) return;
@@ -1572,8 +1571,7 @@
         puntosDePaso(r).forEach(f => escribir(f, 9));
       });
       y += 5;
-      escribir('Documento orientativo: confirmar recorrido, meteorología, permisos y refugios antes de salir. ' +
-        'Datos: © OpenStreetMap, BRouter, Open-Meteo.com, IGN España.', 8);
+      escribir('Datos: © OpenStreetMap, BRouter, Open-Meteo.com, IGN, FEDME, AEMET.', 8);
       const archivo = new File([doc.output('blob')], 'dossier-ruta.pdf', { type: 'application/pdf' });
       listo.innerHTML = `<p><b>Documento listo</b>${sinMapa ? ' (algún mapa no se pudo incluir)' : ''}.</p>` +
         '<button type="button" id="bajar">⬇ Descargar PDF</button><button type="button" class="suave" id="enviar">📤 Compartir</button>';

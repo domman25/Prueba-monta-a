@@ -96,7 +96,7 @@
     if (!caja.isConnected) return;
     const avisos = [];
     if (w.mucha) avisos.push('Nieve abundante: ruta de invierno, con riesgo de aludes en laderas. Sin formación, mejor cambiar de plan.');
-    else if (w.nieve) avisos.push(`La ruta llega a ${w.altura} m y puede haber nieve${w.cota !== null ? ` (cota aproximada ${w.cota} m)` : ''}.`);
+    else if (w.nieve) avisos.push(`La ruta llega a ${w.altura} m y puede haber nieve${w.cota !== null ? ` (cota ${w.cota} m)` : ''}.`);
     if (w.hielo) avisos.push(`Hasta ${w.temp} °C arriba: posible hielo.`);
     if (w.racha >= 60) avisos.push(`Rachas de viento de hasta ${w.racha} km/h: evita cuerdas y cumbres.`);
     if (w.tormenta) avisos.push('Riesgo de tormenta.');
@@ -104,8 +104,7 @@
     texto.innerHTML = (avisos.length ? avisos.map(a => `<p><strong>⚠️ ${a}</strong></p>`).join('')
       : '<p>No se prevé nieve, hielo ni viento fuerte.</p>') +
       `<p>Punto más alto: ${w.altura} m. Mínima ${w.temp} °C (sensación ${w.sensacion} °C), rachas de ${w.racha} km/h.</p>` +
-      (lista.length ? '<h3>Equipo de invierno por persona</h3>' + casillas(lista) : '') +
-      '<p><small>Previsión de Open-Meteo: es un modelo, no un parte de aludes. Vuelve a mirarlo el mismo día.</small></p>';
+      (lista.length ? '<h3>Equipo de invierno por persona</h3>' + casillas(lista) : '');
     const primera = todos('#resumen .tarjeta')[0];
     if (avisos.length && primera) {
       const b = boton(`⚠️ ${w.mucha ? 'Nieve abundante' : w.nieve ? 'Posible nieve' : w.hielo ? 'Posible hielo' : 'Mal tiempo arriba'}: ver aviso`,
@@ -153,8 +152,7 @@
     texto.innerHTML = (siguen.length ? '<p>Tu recorrido coincide con:</p><ul>' + siguen.map(fila).join('') + '</ul>'
       : fallo ? '' : '<p>No coincide con ningún sendero homologado.</p>') +
       (cerca5.length ? '<h3>Otros en la zona</h3><ul>' + cerca5.map(fila).join('') + '</ul>' : '') +
-      (fallo ? '<p>El servicio del IGN no ha respondido del todo: puede faltar alguno.</p>' : '') +
-      '<p><small>Fuente: IGN y FEDME. Consulta en la ficha si está abierto.</small></p>';
+      (fallo ? '<p>El servicio del IGN no ha respondido del todo: puede faltar alguno.</p>' : '');
   }
 
   function aTramo(p, a, b) {
@@ -227,9 +225,6 @@
           : '<p>No hay pueblo ni carretera a mano: en caso de problema, toca volver por donde has venido.</p>');
       plegado.append(bloque);
     });
-    const nota = crear('p');
-    nota.innerHTML = '<small>Distancias en línea recta. Comprueba en el mapa que haya camino hasta allí.</small>';
-    plegado.append(nota);
   }
 
   // ---------- Reparto del grupo ----------
@@ -371,8 +366,7 @@
         .filter(a => a.desde <= fin && a.hasta >= fecha && a.poligonos.some(pol => muestra.some(m => dentro(m, pol))))
         .map(a => `${a.titulo} (${a.desde})`));
       texto.innerHTML = (avisos.size ? '<ul>' + [...avisos].slice(0, 10).map(a => `<li><strong>${limpio(a)}</strong></li>`).join('') + '</ul>'
-        : '<p>AEMET no tiene ahora avisos para la zona en esas fechas.</p>') +
-        `<p><small>Fuente: AEMET. Consultado el ${limpio(new Date(d.actualizado).toLocaleString('es-ES'))}.</small></p>`;
+        : '<p>AEMET no tiene ahora avisos para la zona en esas fechas.</p>');
     } catch {
       texto.innerHTML = '<p><strong>No he podido leer los avisos de AEMET.</strong> Míralos en aemet.es.</p>';
     }
@@ -420,4 +414,6 @@
     await Promise.allSettled([listo, ...tareas]);
   };
   panel();
+  // Las licencias de los datos obligan a citarlos: una sola línea al final
+  document.body.append(crear('p', 'Datos: © OpenStreetMap · BRouter · Open-Meteo · IGN · FEDME · AEMET', 'creditos'));
 })();
