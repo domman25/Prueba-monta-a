@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icono.png">
+<meta name="theme-color" content="#fc4c02">
 <title>Nueva ruta</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -160,6 +163,13 @@
   .quien label { display: flex; gap: 8px; margin: 0; padding: 10px; border: 1px solid var(--borde); border-radius: 6px; }
   .quien input { width: auto; margin: 3px 0 0; }
   .quien small { display: block; font-weight: 400; color: var(--suave); }
+  .perfil2 { width: 100%; height: 90px; margin-top: 10px; touch-action: pan-y; cursor: crosshair; }
+  .seguir { position: fixed; inset: 0; z-index: 3000; background: var(--fondo); display: flex; flex-direction: column; }
+  .barraSeguir { padding: 10px 16px; padding-top: calc(10px + env(safe-area-inset-top)); }
+  .barraSeguir p { font-size: 1.3rem; font-weight: 800; margin: 6px 0; }
+  .seguir.fuera .barraSeguir p { color: #d7263d; }
+  .barraSeguir button { margin-top: 6px; padding: 10px; }
+  .mapaSeguir { flex: 1; min-height: 200px; }
 </style>
 </head>
 <body>
@@ -235,6 +245,10 @@
       <p><small>Si dejas un hueco vacío, la app propone el sitio. Puedes escribir un pueblo, refugio o coordenadas.</small></p>
       <div id="puntosDia"></div>
     </div>
+
+    <label for="ritmo">Ritmo del grupo</label>
+    <select id="ritmo"><option value="1.25">Tranquilo</option><option value="1" selected>Normal</option>
+      <option value="0.85">Rápido</option></select>
 
     <label for="hora">Hora de salida</label>
     <input id="hora" type="time" value="09:00" required>
@@ -326,7 +340,7 @@
           `&profile=${perfil}&alternativeidx=${opcion}&format=geojson` + extra);
         const f = d.features[0];
         return { distance: Number(f.properties['track-length']),
-                 geometry: f.geometry };
+                 geometry: f.geometry, messages: f.properties.messages };
       } catch (e) { /* probamos el siguiente */ }
     }
     return null;
@@ -438,12 +452,15 @@
     const comun = v.filter(q => c.some(r => metrosEntre(q, r) < 40)).length;
     return { distance: ida.distance + vuelta.distance,
       geometry: { coordinates: c.concat(v) },
+      messages: ida.messages?.concat(vuelta.messages?.slice(1) || []),
       repetido: Math.round(comun / v.length * 100) };
   }
 
+  function ritmo() { return Number(document.getElementById('ritmo')?.value) || 1; }
+
   function ficha(ruta, alt, numero) {
     const km = ruta.distance / 1000;
-    const andando = km / 4.5 + alt.sube / 600;
+    const andando = (km / 4.5 + alt.sube / 600) * ritmo();
     const total = andando + Math.floor(andando) * 10 / 60;
     const esfuerzo = km + alt.sube / 100;
     const nivel = esfuerzo < 10 ? 'Fácil' : esfuerzo < 20 ? 'Moderada' : 'Difícil';
@@ -556,7 +573,7 @@
 
       const base = bucle || datos.routes[0];
       const altBase = desniveles(base.geometry.coordinates);
-      const andando = base.distance / 4500 + altBase.sube / 600;
+      const andando = (base.distance / 4500 + altBase.sube / 600) * ritmo();
       const calor = [t1, t2].some(t => t?.daily?.temperature_2m_max[0] > 22);
 
       resumen.textContent = 'Buscando aparcamiento…';
@@ -861,7 +878,7 @@
         : `Noche en ${limpio(corte.nombre)} (${corte.tipo.toLowerCase()}, a ${corte.metros} m del camino)`;
       return { punto: corte.fin || !corte.suelto || noche !== 'refugio' ? c[corte.i] : null,
         html: `<div class="etapa"><b>Día ${n + 1}</b>: ${km.toFixed(1)} km · +${sube} m · −${Math.round(b.baja - a.baja)} m · ` +
-          `${horas(km / 4.5 + sube / 600)} andando<br>${lugar}</div>` };
+          `${horas((km / 4.5 + sube / 600) * ritmo())} andando<br>${lugar}</div>` };
     });
   }
 
@@ -959,7 +976,7 @@
           puntos.map(q => `${q.lon},${q.lat}`).join('%7C') +
           `&profile=${perfilRuta}&alternativeidx=0&format=geojson`);
         const f = d.features[0];
-        return { distance: Number(f.properties['track-length']), geometry: f.geometry };
+        return { distance: Number(f.properties['track-length']), geometry: f.geometry, messages: f.properties.messages };
       } catch { /* siguiente perfil */ }
     }
     return null;
@@ -1055,7 +1072,7 @@
       let cuerpo = '', partes = '', mochilas = '', frio = false, texto = `Travesía desde ${base.nombre}. Somos ${personas}.`;
       for (const [i, e] of plano.etapas.entries()) {
         const alt = desniveles(e.ruta.geometry.coordinates);
-        const km = e.ruta.distance / 1000, andando = km / 4 + alt.sube / 600;
+        const km = e.ruta.distance / 1000, andando = (km / 4 + alt.sube / 600) * ritmo();
         const total = andando + Math.floor(andando) * 10 / 60;
         const dia = sumarDias(fecha, i);
         const t = await tiempo(e.hasta, dia);
@@ -1154,10 +1171,10 @@
     `&LAYER=${capa}&STYLE=default&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg`;
 
   function capas(mapa) {
-    const topo = L.tileLayer(IGN('mapa-raster', 'MTN'), { maxZoom: 18, attribution: '© Instituto Geográfico Nacional' });
-    const foto = L.tileLayer(IGN('pnoa-ma', 'OI.OrthoimageCoverage'), { maxZoom: 19, attribution: 'PNOA © IGN' });
+    const topo = L.tileLayer(IGN('mapa-raster', 'MTN'), { crossOrigin: true, maxZoom: 18, attribution: '© Instituto Geográfico Nacional' });
+    const foto = L.tileLayer(IGN('pnoa-ma', 'OI.OrthoimageCoverage'), { crossOrigin: true, maxZoom: 19, attribution: 'PNOA © IGN' });
     const osm = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-      { maxZoom: 17, attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)' });
+      { crossOrigin: true, maxZoom: 17, attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)' });
     topo.addTo(mapa);
     L.control?.layers({ 'Topográfico IGN': topo, 'Satélite IGN': foto, 'OpenTopoMap': osm }).addTo(mapa);
   }
@@ -1254,7 +1271,7 @@
     dato('Personas', valor('personas')); dato('Notas', $('dNotas').value);
     let mapa = 0;
     const leer = nodo => [...nodo.children].forEach(x => {
-      if (x.matches('button, svg, input, label')) return;
+      if (x.matches('button, svg, input, label, .noimp')) return;
       if (x.matches('.mapaR')) return salida.push(['mapa', x.matches('.total') ? 'total' : mapa++]);
       if (x.matches('h2, h3')) return salida.push([x.tagName.toLowerCase(), x.textContent]);
       if (x.matches('.cifras')) return salida.push(['p', [...x.children].map(d =>
@@ -1405,5 +1422,6 @@
       'dossier-ruta.doc', { type: 'application/msword' }));
   }
 </script>
+<script src="extras.js"></script>
 </body>
 </html>
