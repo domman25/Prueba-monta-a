@@ -69,6 +69,16 @@
   .horas div { flex: 0 0 68px; text-align: center; background: var(--fondo);
     border-radius: 10px; padding: 8px 2px; font-size: 0.8rem; }
   .horas i { display: block; font-size: 1.6rem; font-style: normal; }
+  button.suave { background: var(--fondo); color: var(--texto); margin-top: 8px;
+    border: 1px solid var(--borde); padding: 10px; }
+  .perfil { width: 100%; height: 80px; margin-top: 10px; }
+  .lista { list-style: none; padding: 0; }
+  .lista label { margin: 6px 0; font-weight: 400; }
+  .lista input { width: auto; margin-right: 8px; }
+  .lista input:checked + span { text-decoration: line-through; opacity: 0.6; }
+  .sos { display: block; text-align: center; background: #c0392b; color: #fff;
+    padding: 14px; border-radius: 10px; font-weight: 700; text-decoration: none; }
+  #resumen a.sos { color: #fff; }
 </style>
 </head>
 <body>
@@ -92,6 +102,9 @@
       <div class="mapa"></div>
     </details>
 
+    <button type="button" id="ubicacion" class="suave">📍 Salir desde donde estoy</button>
+    <button type="button" id="invertir" class="suave">⇅ Invertir salida y destino</button>
+
     <label for="destino">Destino</label>
     <input id="destino" required>
     <details data-campo="destino">
@@ -103,6 +116,9 @@
     <input id="personas" type="number" min="1" step="1" inputmode="numeric" required>
     <label for="fecha">Día de la ruta</label>
     <input id="fecha" type="date" required>
+
+    <label for="hora">Hora de salida</label>
+    <input id="hora" type="time" value="09:00" required>
 
     <label><input id="circular" type="checkbox" checked style="width:auto"> Añadir ruta circular</label>
 
@@ -264,7 +280,8 @@
     if (frio) equipo.push(['Gorro y guantes', 150], ['Manta térmica', 60]);
     const gramos = [...equipo, ...comida].reduce((t, x) => t + x[1], agua * 1000);
     const kcal = comida.reduce((t, x) => t + x[2], 0);
-    const lista = l => '<ul>' + l.map(x => `<li>${x[0]}: ${x[1]} g</li>`).join('') + '</ul>';
+    const lista = l => '<ul class="lista">' + l.map(x =>
+      `<li><label><input type="checkbox"><span>${x[0]}: ${x[1]} g</span></label></li>`).join('') + '</ul>';
     return '<div class="cifras">' +
       `<div><b>${gasto} kcal</b><span>Gasto caminando</span></div>` +
       `<div><b>${kcal} kcal</b><span>Comida que llevas</span></div>` +
@@ -314,7 +331,9 @@
       cifra(`−${alt.baja} m`, 'Bajada') +
       cifra(`${alt.sube + alt.baja} m`, 'Desnivel total') +
       cifra(`${alt.alta} m`, 'Altura máxima') +
-      '</div>' + (ruta.repetido === undefined ? '' :
+      '</div>' + perfil(ruta) +
+      `<button type="button" class="suave" data-gpx="${guardadas.push(ruta) - 1}">⬇ Guardar GPX para el GPS</button>` +
+      (ruta.repetido === undefined ? '' :
         `<p>Ida y vuelta. Repite aproximadamente un ${ruta.repetido} % del camino de ida.</p>`) +
       (total > 8 ? '<p><strong>Demasiado larga para un día.</strong></p>' : ''));
   }
@@ -384,6 +403,7 @@
     const salida = valor('salida'), destino = valor('destino');
     const fecha = valor('fecha'), personas = Number(valor('personas'));
     boton.disabled = true;
+    guardadas.length = 0;
     resumen.textContent = 'Calculando…';
 
     try {
@@ -426,9 +446,26 @@
       const andando = base.distance / 4500 + altBase.sube / 600;
       const calor = [t1, t2].some(t => t?.daily?.temperature_2m_max[0] > 22);
 
+      resumen.textContent = 'Buscando aparcamiento…';
       const coches = await aparcamientos(inicio);
 
-      resumen.innerHTML =
+      const total = andando + Math.floor(andando) * 10 / 60;
+      const [hh, mm] = valor('hora').split(':').map(Number);
+      const llegada = hh * 60 + mm + Math.round(total * 60);
+      const reloj = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      const ocaso = t1?.daily?.sunset[0]?.slice(11);
+      const limite = ocaso ? Number(ocaso.slice(0, 2)) * 60 + Number(ocaso.slice(3)) : 18 * 60;
+      const horario = tarjeta('Tu horario',
+        `<p>Sales a las <b>${valor('hora')}</b> y terminas hacia las <b>${reloj(llegada)}</b>` +
+        `${llegada >= 1440 ? ' de otro día' : ''}.</p>` +
+        (llegada > limite - 60 ? `<p><strong>⚠️ Vas muy justo de luz (anochece ${ocaso || 'hacia las 18:00'}). Sal antes o acorta.</strong></p>` : ''));
+      const extras = tarjeta('Seguridad', '<a class="sos" href="tel:112">📞 Llamar al 112</a>' +
+        '<p>Avisa a alguien de tu recorrido y de la hora a la que vuelves.</p>' +
+        '<button type="button" class="suave" data-compartir>Compartir mi plan</button>');
+      plan = `Ruta: ${inicio.nombre} → ${fin.nombre}. Día ${fecha}, salida ${valor('hora')}, ` +
+        `fin previsto ${reloj(llegada)}. Somos ${personas}.`;
+
+      resumen.innerHTML = horario +
         tarjeta('Tu recorrido', `<strong>${limpio(inicio.nombre)} → ${limpio(fin.nombre)}</strong>
           <div id="mapaRuta"></div>`) +
         rutas +
@@ -437,10 +474,11 @@
           (frio ? '<p><strong>Posible frío o nieve: consulta AEMET y valora crampones.</strong></p>' : '')) +
         tarjeta(`Mochila por persona (${bucle ? 'circular' : 'solo ida'}, sois ${personas})`,
           mochila(andando, frio, calor)) +
-        tarjeta('Dónde dejar el coche', textoCoche(coches, inicio)) +
+        tarjeta('Dónde dejar el coche', textoCoche(coches, inicio)) + extras +
         `<p><small>Cálculos aproximados. No asegura que el camino sea seguro.
         Datos: © OpenStreetMap, BRouter, Open-Meteo.com</small></p>`;
       dibujar(bucle ? [datos.routes[0], datos.routes[1], bucle].filter(Boolean) : datos.routes, inicio, fin, coches);
+      resumen.scrollIntoView?.({ behavior: 'smooth' });
     } catch (error) {
       resumen.textContent = error instanceof TypeError
         ? 'No hay conexión con un servicio. Revisa internet.'
@@ -448,6 +486,94 @@
     } finally {
       boton.disabled = false;
     }
+  });
+
+  // --- Mejoras ---
+  const guardadas = [];
+  var plan = '';
+
+  function perfil(ruta) {
+    const a = ruta.geometry.coordinates.map(c => c[2]).filter(Number.isFinite);
+    if (a.length < 2) return '';
+    const min = Math.min(...a), rango = Math.max(...a) - min || 1;
+    const puntos = a.map((h, i) =>
+      `${(i / (a.length - 1) * 300).toFixed(1)},${(75 - (h - min) / rango * 70).toFixed(1)}`).join(' ');
+    return '<svg class="perfil" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="Perfil de altura">' +
+      `<polygon points="0,80 ${puntos} 300,80" fill="var(--verde)" opacity="0.35"/></svg>`;
+  }
+
+  function guardarGPX(ruta) {
+    const puntos = ruta.geometry.coordinates.map(c =>
+      `<trkpt lat="${c[1]}" lon="${c[0]}"><ele>${c[2] ?? 0}</ele></trkpt>`).join('');
+    const gpx = '<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Rutas" ' +
+      `xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Mi ruta</name><trkseg>${puntos}</trkseg></trk></gpx>`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([gpx], { type: 'application/gpx+xml' }));
+    a.download = 'ruta.gpx';
+    a.click();
+  }
+
+  resumen.addEventListener?.('click', async e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.gpx) guardarGPX(guardadas[b.dataset.gpx]);
+    if (b.hasAttribute('data-compartir')) {
+      try {
+        if (navigator.share) await navigator.share({ text: plan });
+        else { await navigator.clipboard.writeText(plan); b.textContent = 'Plan copiado'; }
+      } catch { /* cancelado */ }
+    }
+  });
+
+  const campo = id => document.getElementById(id);
+
+  campo('ubicacion').onclick = () => {
+    const b = campo('ubicacion');
+    b.textContent = 'Buscando tu posición…';
+    navigator.geolocation.getCurrentPosition(p => {
+      const { latitude: lat, longitude: lon } = p.coords;
+      campo('salida').dispatchEvent(new Event('input'));
+      marcas.salida = { lat, lon, nombre: `Mi ubicación (${lat.toFixed(4)}, ${lon.toFixed(4)})` };
+      campo('salida').value = marcas.salida.nombre;
+      b.textContent = '📍 Salir desde donde estoy';
+    }, () => { b.textContent = 'No pude ubicarte. Revisa el permiso.'; },
+    { enableHighAccuracy: true, timeout: 15000 });
+  };
+
+  campo('invertir').onclick = () => {
+    [campo('salida').value, campo('destino').value] = [campo('destino').value, campo('salida').value];
+    const a = marcas.salida, b = marcas.destino;
+    delete marcas.salida; delete marcas.destino;
+    if (b) marcas.salida = b;
+    if (a) marcas.destino = a;
+  };
+
+  // Fecha: mañana por defecto, solo días con previsión
+  const dia = n => {
+    const d = new Date();
+    d.setDate(d.getDate() + n);
+    return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+  if (campo('fecha')) {
+    campo('fecha').min = dia(0);
+    campo('fecha').max = dia(15);
+    campo('fecha').value ||= dia(1);
+  }
+
+  // Recuerda lo último que escribiste en este móvil
+  const CAMPOS = ['salida', 'destino', 'personas', 'hora'];
+  try {
+    const antes = JSON.parse(localStorage.getItem('ultimaRuta'));
+    if (antes) {
+      CAMPOS.forEach(id => { campo(id).value = antes.valores[id]; });
+      Object.assign(marcas, antes.marcas);
+    }
+  } catch { /* primera vez */ }
+  formulario.addEventListener('submit', () => {
+    try {
+      localStorage.setItem('ultimaRuta', JSON.stringify({ marcas,
+        valores: Object.fromEntries(CAMPOS.map(id => [id, campo(id).value])) }));
+    } catch { /* sin almacenamiento */ }
   });
 </script>
 </body>
