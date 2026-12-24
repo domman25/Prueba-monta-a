@@ -65,6 +65,10 @@
   .cifras span { color: var(--suave); font-size: 0.85rem; }
   .tarjeta ul { margin: 0; padding-left: 20px; }
   #mapaRuta { height: 340px; border-radius: 10px; }
+  .horas { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+  .horas div { flex: 0 0 68px; text-align: center; background: var(--fondo);
+    border-radius: 10px; padding: 8px 2px; font-size: 0.8rem; }
+  .horas i { display: block; font-size: 1.6rem; font-style: normal; }
 </style>
 </head>
 <body>
@@ -99,6 +103,8 @@
     <input id="personas" type="number" min="1" step="1" inputmode="numeric" required>
     <label for="fecha">Día de la ruta</label>
     <input id="fecha" type="date" required>
+
+    <label><input id="circular" type="checkbox" checked style="width:auto"> Añadir ruta circular</label>
 
     <button type="submit">Calcular ruta</button>
   </form>
@@ -146,24 +152,34 @@
         maxZoom: 17,
         attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)'
       }).addTo(mapa);
-      mapa.on('click', e => {
+      mapa.on('click', async e => {
         const { lat, lng } = e.latlng;
         marcas[campo] = { lat, lon: lng,
           nombre: `Punto marcado (${lat.toFixed(4)}, ${lng.toFixed(4)})` };
         input.value = marcas[campo].nombre;
         if (chincheta) chincheta.remove();
         chincheta = L.circleMarker(e.latlng, { radius: 9, color: '#c0392b' }).addTo(mapa);
+        const marca = marcas[campo];
+        try {
+          const d = await pedir(`https://photon.komoot.io/reverse?lon=${lng}&lat=${lat}`);
+          const q = d.features[0]?.properties;
+          if (!q || marcas[campo] !== marca) return;
+          const zona = [...new Set([q.name, q.street, q.district, q.city, q.county])]
+            .filter(Boolean).slice(0, 3).join(', ');
+          marca.nombre = `Cerca de ${zona} (${lat.toFixed(4)}, ${lng.toFixed(4)})`;
+          input.value = marca.nombre;
+        } catch { /* se quedan las coordenadas */ }
       });
     });
   });
 
   // Ruta a pie por senderos (BRouter)
-  async function senderos(a, b, opcion) {
+  async function senderos(a, b, opcion, extra = '') {
     for (const perfil of ['hiking-mountain', 'hiking-beta']) {
       try {
         const d = await pedir('https://brouter.de/brouter' +
           `?lonlats=${a.lon},${a.lat}%7C${b.lon},${b.lat}` +
-          `&profile=${perfil}&alternativeidx=${opcion}&format=geojson`);
+          `&profile=${perfil}&alternativeidx=${opcion}&format=geojson` + extra);
         const f = d.features[0];
         return { distance: Number(f.properties['track-length']),
                  geometry: f.geometry };
@@ -202,28 +218,84 @@
 
   async function tiempo(lugar, fecha) {
     try {
-      const d = (await pedir('https://api.open-meteo.com/v1/forecast' +
+      return await pedir('https://api.open-meteo.com/v1/forecast' +
         `?latitude=${lugar.lat}&longitude=${lugar.lon}` +
-        '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum,wind_gusts_10m_max' +
-        `&timezone=auto&start_date=${fecha}&end_date=${fecha}`)).daily;
-      return { max: d.temperature_2m_max[0], min: d.temperature_2m_min[0],
-               lluvia: d.precipitation_probability_max[0],
-               nieve: d.snowfall_sum[0], viento: d.wind_gusts_10m_max[0] };
+        '&hourly=temperature_2m,precipitation_probability,weather_code,wind_gusts_10m' +
+        '&daily=temperature_2m_max,temperature_2m_min,snowfall_sum,sunrise,sunset' +
+        `&timezone=auto&start_date=${fecha}&end_date=${fecha}`);
     } catch {
       return null; // fecha demasiado lejana o pasada
     }
   }
 
-  const textoTiempo = t => !t || t.max === null
-    ? 'Sin previsión para esa fecha (solo hay unos 16 días).'
-    : `${t.min} a ${t.max} °C. Lluvia: ${t.lluvia ?? '?'} %. ` +
-      `Nieve: ${t.nieve ?? '?'} cm. Rachas: ${t.viento} km/h.`;
+  const icono = c => c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️'
+    : (c >= 71 && c <= 77) || c === 85 || c === 86 ? '❄️' : c >= 95 ? '⛈️' : '🌧️';
+
+  function parte(titulo, t) {
+    if (!t?.daily || t.daily.temperature_2m_max[0] === null) {
+      return `<p><b>${titulo}:</b> sin previsión para esa fecha.</p>`;
+    }
+    const d = t.daily, h = t.hourly;
+    const horasDia = [8, 10, 12, 14, 16, 18].map(i =>
+      `<div>${i}:00<i>${icono(h.weather_code[i])}</i><b>${Math.round(h.temperature_2m[i])}°</b><br>` +
+      `💧${h.precipitation_probability[i] ?? '?'}%<br>💨${Math.round(h.wind_gusts_10m[i])}</div>`).join('');
+    return `<p><b>${titulo}</b>: ${d.temperature_2m_min[0]}° / ${d.temperature_2m_max[0]}°, ` +
+      `nieve ${d.snowfall_sum[0]} cm<br>🌅 ${d.sunrise[0].slice(11)} · 🌇 ${d.sunset[0].slice(11)}</p>` +
+      `<div class="horas">${horasDia}</div>`;
+  }
+
+  // 4. Comida, agua y peso por persona (adulto medio de 70 kg)
+  function mochila(h, frio, calor) {
+    const gasto = Math.round(6 * 70 * h * (frio ? 1.1 : 1) / 50) * 50;
+    const objetivo = Math.max(500, Math.round(h * 250));
+    const bocatas = h > 3 ? Math.ceil(h / 5) : 0;
+    const fruta = Math.max(1, Math.round(h / 3));
+    const secos = Math.max(30, Math.round(h / 2) * 30);
+    const barritas = Math.max(1, Math.ceil((objetivo - bocatas * 400 - fruta * 100 - secos * 6) / 150));
+    const agua = Math.max(1, Math.ceil(h * (calor ? 0.7 : 0.5) * 2) / 2);
+    const comida = [
+      bocatas && [`${bocatas} bocadillo(s)`, bocatas * 150, bocatas * 400],
+      [`${fruta} pieza(s) de fruta`, fruta * 120, fruta * 100],
+      [`Frutos secos, ${secos} g`, secos, secos * 6],
+      [`${barritas} barrita(s)`, barritas * 40, barritas * 150]
+    ].filter(Boolean);
+    const equipo = [['Mochila', 900], ['Chubasquero cortavientos', 350], ['Ropa de abrigo', 600],
+      ['Frontal', 100], ['Móvil', 200], ['Botiquín', 250]];
+    if (frio) equipo.push(['Gorro y guantes', 150], ['Manta térmica', 60]);
+    const gramos = [...equipo, ...comida].reduce((t, x) => t + x[1], agua * 1000);
+    const kcal = comida.reduce((t, x) => t + x[2], 0);
+    const lista = l => '<ul>' + l.map(x => `<li>${x[0]}: ${x[1]} g</li>`).join('') + '</ul>';
+    return '<div class="cifras">' +
+      `<div><b>${gasto} kcal</b><span>Gasto caminando</span></div>` +
+      `<div><b>${kcal} kcal</b><span>Comida que llevas</span></div>` +
+      `<div><b>${agua} L</b><span>Agua</span></div>` +
+      `<div><b>${(gramos / 1000).toFixed(1)} kg</b><span>Peso de la mochila</span></div></div>` +
+      '<h3>Comida</h3>' + lista(comida) + '<h3>Equipo</h3>' + lista(equipo) +
+      '<p>Además, botas puestas y mapa descargado. Estimación por persona.</p>';
+  }
 
   const cifra = (valorCifra, nombre) =>
     `<div><b>${valorCifra}</b><span>${nombre}</span></div>`;
   const tarjeta = (titulo, contenido) =>
     `<section class="tarjeta"><h2>${titulo}</h2>${contenido}</section>`;
-  const COLORES = ['#d9480f', '#1c6dd0'];
+  const COLORES = ['#d9480f', '#1c6dd0', '#8e24aa'];
+
+  const metrosEntre = (a, b) => Math.hypot((a[1] - b[1]) * 111320,
+    (a[0] - b[0]) * 111320 * Math.cos(a[1] * Math.PI / 180));
+
+  // Vuelve prohibiendo tres zonas del camino de ida
+  async function circular(a, b, ida) {
+    const c = ida.geometry.coordinates;
+    const zonas = [0.3, 0.5, 0.7].map(f => c[Math.floor(f * (c.length - 1))])
+      .map(q => `${q[0]},${q[1]},120`).join('%7C');
+    const vuelta = await senderos(b, a, 0, '&nogos=' + zonas);
+    if (!vuelta) return null;
+    const v = vuelta.geometry.coordinates;
+    const comun = v.filter(q => c.some(r => metrosEntre(q, r) < 40)).length;
+    return { distance: ida.distance + vuelta.distance,
+      geometry: { coordinates: c.concat(v) },
+      repetido: Math.round(comun / v.length * 100) };
+  }
 
   function ficha(ruta, alt, numero) {
     const km = ruta.distance / 1000;
@@ -232,7 +304,7 @@
     const esfuerzo = km + alt.sube / 100;
     const nivel = esfuerzo < 10 ? 'Fácil' : esfuerzo < 20 ? 'Moderada' : 'Difícil';
     const pendiente = ((alt.sube + alt.baja) / ruta.distance * 100).toFixed(1);
-    return tarjeta(`<span style="color:${COLORES[numero - 1]}">●</span> Ruta ${numero} · ${nivel}`,
+    return tarjeta(`<span style="color:${COLORES[numero - 1]}">●</span> ${ruta.repetido === undefined ? 'Ruta ' + numero : 'Circular'} · ${nivel}`,
       '<div class="cifras">' +
       cifra(`${km.toFixed(1)} km`, 'Distancia') +
       cifra(horas(total), 'Con descansos') +
@@ -242,34 +314,51 @@
       cifra(`−${alt.baja} m`, 'Bajada') +
       cifra(`${alt.sube + alt.baja} m`, 'Desnivel total') +
       cifra(`${alt.alta} m`, 'Altura máxima') +
-      '</div>' + (total > 8 ? '<p><strong>Demasiado larga para un día.</strong></p>' : ''));
+      '</div>' + (ruta.repetido === undefined ? '' :
+        `<p>Ida y vuelta. Repite aproximadamente un ${ruta.repetido} % del camino de ida.</p>`) +
+      (total > 8 ? '<p><strong>Demasiado larga para un día.</strong></p>' : ''));
   }
 
-  // Aparcamientos de OpenStreetMap a menos de 2 km de la salida
   async function aparcamientos(lugar) {
-    const consulta = '[out:json][timeout:20];nwr[amenity=parking]' +
-      `[access!~"private|no"](around:2000,${lugar.lat},${lugar.lon});out center 60;`;
+    const cerca = `${lugar.lat},${lugar.lon}`;
+    const consulta = '[out:json][timeout:25];(' +
+      `nwr[amenity=parking][access!~"private|no"](around:2500,${cerca});` +
+      'way[highway~"^(residential|unclassified|service|living_street|tertiary)$"]' +
+      `[access!~"private|no"](around:800,${cerca}););out geom 200;`;
     try {
       const d = await pedir('https://overpass-api.de/api/interpreter?data=' +
         encodeURIComponent(consulta));
-      return d.elements.map(e => {
-        const lat = e.lat ?? e.center.lat, lon = e.lon ?? e.center.lon;
-        const metros = Math.round(Math.hypot((lat - lugar.lat) * 111320,
-          (lon - lugar.lon) * 111320 * Math.cos(lugar.lat * Math.PI / 180)));
-        return { lat, lon, metros, nombre: e.tags?.name || 'Aparcamiento' };
-      }).sort((a, b) => a.metros - b.metros).slice(0, 5);
+      const yo = [lugar.lon, lugar.lat];
+      const todos = d.elements.map(e => {
+        const puntos = e.geometry ||
+          (e.bounds ? [{ lat: (e.bounds.minlat + e.bounds.maxlat) / 2,
+                         lon: (e.bounds.minlon + e.bounds.maxlon) / 2 }] : [e]);
+        const q = puntos.filter(x => x && x.lat).map(x => ({ ...x, m: metrosEntre([x.lon, x.lat], yo) }))
+          .sort((a, b) => a.m - b.m)[0];
+        if (!q) return null;
+        const oficial = e.tags?.amenity === 'parking';
+        return { lat: q.lat, lon: q.lon, metros: Math.round(q.m), oficial,
+          nombre: e.tags?.name || (oficial ? 'Aparcamiento' : 'Calle o pista sin nombre') };
+      }).filter(Boolean).sort((a, b) => a.metros - b.metros);
+      const calles = todos.filter(x => !x.oficial)
+        .filter((x, i, l) => l.findIndex(y => y.nombre === x.nombre) === i);
+      return [...todos.filter(x => x.oficial).slice(0, 4), ...calles.slice(0, 3)];
     } catch {
       return null;
     }
   }
 
-  function textoCoche(lista) {
-    if (lista === null) return 'El buscador de aparcamientos no responde. Prueba de nuevo.';
-    if (!lista.length) return 'No hay aparcamientos registrados a menos de 2 km de la salida.';
-    return '<ul>' + lista.map((a, i) =>
-      `<li>P${i + 1}: ${limpio(a.nombre)}, a ${a.metros} m en línea recta. ` +
-      `<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lon}">Ir en coche</a></li>`
-    ).join('') + '</ul>';
+  const satelite = (l, texto) => `<a target="_blank" rel="noopener" href="https://www.google.com/maps/@?api=1&map_action=map&basemap=satellite&zoom=19&center=${l.lat},${l.lon}">${texto}</a>`;
+
+  function textoCoche(lista, inicio) {
+    const entrada = `<p>${satelite(inicio, 'Ver la entrada de la ruta por satélite')}</p>`;
+    if (lista === null) return 'El buscador no responde. Prueba de nuevo.' + entrada;
+    return (lista.length ? '<ul>' + lista.map((a, i) =>
+      `<li>P${i + 1}: ${limpio(a.nombre)} (${a.oficial ? 'aparcamiento' : 'posible, sin confirmar'}), ` +
+      `a ${a.metros} m. ${satelite(a, 'Ver hueco')} · <a target="_blank" rel="noopener" ` +
+      `href="https://www.google.com/maps/dir/?api=1&destination=${a.lat},${a.lon}">Ir</a></li>`
+    ).join('') + '</ul>' : '<p>No he encontrado sitios cercanos.</p>') + entrada +
+      '<p>Comprueba las señales y no bloquees portones ni caminos.</p>';
   }
 
   let mapaRuta;
@@ -280,7 +369,7 @@
       maxZoom: 17, attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)'
     }).addTo(mapaRuta);
     const lineas = rutas.map((r, i) => L.polyline(
-      r.geometry.coordinates.map(c => [c[1], c[0]]), { color: COLORES[i], weight: 4 }
+      r.geometry.coordinates.map(c => [c[1], c[0]]), { color: COLORES[r.repetido === undefined ? i : 2], weight: 4 }
     ).addTo(mapaRuta));
     const punto = (l, texto) => L.circleMarker([l.lat, l.lon], { radius: 8 })
       .addTo(mapaRuta).bindTooltip(texto, { permanent: true });
@@ -317,28 +406,41 @@
         rutas += ficha(ruta, alt, n++);
       }
 
+      let bucle = null;
+      if (document.getElementById('circular').checked) {
+        bucle = await circular(inicio, fin, datos.routes[0]);
+        if (bucle) {
+          const alt = desniveles(bucle.geometry.coordinates);
+          rutas += ficha(bucle, alt, 3);
+        } else {
+          rutas += tarjeta('Circular', 'No encuentro una vuelta por otro camino.');
+        }
+      }
+
       const t1 = await tiempo(inicio, fecha);
       const t2 = await tiempo(fin, fecha);
-      if ([t1, t2].some(t => t && t.min !== null && t.min < 5)) frio = true;
+      if ([t1, t2].some(t => t?.daily && t.daily.temperature_2m_min[0] !== null && t.daily.temperature_2m_min[0] < 5)) frio = true;
 
-      const material = ['Botas', 'chubasquero cortavientos', 'ropa de abrigo',
-        `${personas * 2} litros de agua en total`, `comida para ${personas}`,
-        'botiquín', 'frontal', 'móvil cargado y mapa descargado'];
-      if (frio) material.push('gorro y guantes', 'manta térmica');
+      const base = bucle || datos.routes[0];
+      const altBase = desniveles(base.geometry.coordinates);
+      const andando = base.distance / 4500 + altBase.sube / 600;
+      const calor = [t1, t2].some(t => t?.daily?.temperature_2m_max[0] > 22);
 
       const coches = await aparcamientos(inicio);
 
       resumen.innerHTML =
         tarjeta('Tu recorrido', `<strong>${limpio(inicio.nombre)} → ${limpio(fin.nombre)}</strong>
-          <p>Solo ida, no circular.</p><div id="mapaRuta"></div>`) +
+          <div id="mapaRuta"></div>`) +
         rutas +
-        tarjeta('El tiempo', `<p><b>Salida:</b> ${textoTiempo(t1)}</p><p><b>Destino:</b> ${textoTiempo(t2)}</p>` +
+        tarjeta('Parte del tiempo', parte('Salida', t1) + parte('Destino', t2) +
+          '<p><small>💧 probabilidad de lluvia · 💨 rachas en km/h</small></p>' +
           (frio ? '<p><strong>Posible frío o nieve: consulta AEMET y valora crampones.</strong></p>' : '')) +
-        tarjeta('Material mínimo', `<ul>${material.map(m => `<li>${m}</li>`).join('')}</ul>`) +
-        tarjeta('Dónde dejar el coche', textoCoche(coches)) +
+        tarjeta(`Mochila por persona (${bucle ? 'circular' : 'solo ida'}, sois ${personas})`,
+          mochila(andando, frio, calor)) +
+        tarjeta('Dónde dejar el coche', textoCoche(coches, inicio)) +
         `<p><small>Cálculos aproximados. No asegura que el camino sea seguro.
         Datos: © OpenStreetMap, BRouter, Open-Meteo.com</small></p>`;
-      dibujar(datos.routes, inicio, fin, coches);
+      dibujar(bucle ? [datos.routes[0], datos.routes[1], bucle].filter(Boolean) : datos.routes, inicio, fin, coches);
     } catch (error) {
       resumen.textContent = error instanceof TypeError
         ? 'No hay conexión con un servicio. Revisa internet.'
