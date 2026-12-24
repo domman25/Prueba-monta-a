@@ -369,6 +369,42 @@
     return r.json();
   }
 
+  // Buscador de lugares de OpenStreetMap: de una en una y con un segundo servidor de reserva
+  const SERVIDORES = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  let turno = Promise.resolve();
+  const guardado = new Map();
+  function overpass(consulta) {
+    if (guardado.has(consulta)) return guardado.get(consulta);
+    const pedido = turno.then(async () => {
+      for (const [i, servidor] of [...SERVIDORES, SERVIDORES[1]].entries()) {
+        const corte = new AbortController();
+        const reloj = setTimeout(() => corte.abort(), 15000);
+        try {
+          const r = await fetch(servidor + '?data=' + encodeURIComponent(consulta), { signal: corte.signal });
+          if (r.ok) {
+            const d = await r.json();
+            // Si el servidor se quedó sin tiempo, devuelve una lista vacía con un aviso
+            if (!/runtime error/.test(d.remark || '')) return d;
+          }
+        } catch { /* probamos el siguiente */ } finally { clearTimeout(reloj); }
+        if (i === 1) await new Promise(x => setTimeout(x, 3000));
+      }
+      throw new Error('El buscador de lugares no responde.');
+    });
+    turno = pedido.catch(() => {});
+    guardado.set(consulta, pedido);
+    pedido.catch(() => guardado.delete(consulta));
+    return pedido;
+  }
+
+  // Segundo buscador, por si el primero está saturado
+  async function cercanos(punto, etiqueta, radio) {
+    const d = await pedir(`https://photon.komoot.io/reverse?lat=${punto.lat}&lon=${punto.lon}` +
+      `&osm_tag=${etiqueta}&radius=${radio}&limit=15`);
+    return d.features.map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
+      nombre: f.properties.name || '' }));
+  }
+
   const limpio = t => String(t).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   const horas = h => {
     const m = Math.round(h * 60);
@@ -553,8 +589,7 @@
       'way[highway~"^(residential|unclassified|service|living_street|tertiary)$"]' +
       `[access!~"private|no"](around:800,${cerca}););out geom 200;`;
     try {
-      const d = await pedir('https://overpass-api.de/api/interpreter?data=' +
-        encodeURIComponent(consulta));
+      const d = await overpass(consulta);
       const yo = [lugar.lon, lugar.lat];
       const todos = d.elements.map(e => {
         const puntos = e.geometry ||
@@ -572,7 +607,15 @@
       const oficiales = todos.filter(x => x.oficial).slice(0, 2);
       return [...oficiales, ...calles.slice(0, 3 - oficiales.length)];
     } catch {
-      return null;
+      try {
+        const lista = await cercanos(lugar, 'amenity:parking', 3);
+        if (!lista.length) return null;
+        return lista.map(q => ({ lat: q.lat, lon: q.lon, oficial: true, nombre: q.nombre || 'Aparcamiento',
+          metros: Math.round(metrosEntre([q.lon, q.lat], [lugar.lon, lugar.lat])) }))
+          .sort((a, b) => a.metros - b.metros).slice(0, 3);
+      } catch {
+        return null;
+      }
     }
   }
 
@@ -580,7 +623,9 @@
 
   function textoCoche(lista, inicio) {
     const entrada = `<p>${satelite(inicio, 'Ver la entrada de la ruta por satélite')}</p>`;
-    if (lista === null) return 'El buscador no responde. Prueba de nuevo.' + entrada;
+    if (lista === null) return '<div><p>El buscador de aparcamientos está saturado ahora.</p>' +
+      `<button type="button" class="suave" data-coche="${inicio.lat},${inicio.lon}">Volver a buscar aparcamiento</button>` +
+      entrada + '</div>';
     return (lista.length ? '<ul>' + lista.map((a, i) =>
       `<li>P${i + 1}: ${limpio(a.nombre)} (${a.oficial ? 'aparcamiento' : 'posible, sin confirmar'}), ` +
       `a ${a.metros} m. ${satelite(a, 'Ver hueco')} · <a target="_blank" rel="noopener" ` +
@@ -588,6 +633,16 @@
     ).join('') + '</ul>' : '<p>No he encontrado sitios cercanos.</p>') + entrada +
       '<p>Comprueba las señales y no bloquees portones ni caminos.</p>';
   }
+
+  document.addEventListener?.('click', async e => {
+    const b = e.target.closest?.('[data-coche]');
+    if (!b) return;
+    const [lat, lon] = b.dataset.coche.split(',').map(Number);
+    b.disabled = true;
+    b.textContent = 'Buscando…';
+    const lista = await aparcamientos({ lat, lon });
+    if (b.isConnected) b.parentElement.outerHTML = textoCoche(lista, { lat, lon });
+  });
 
   formulario.addEventListener('submit', async evento => {
     evento.preventDefault();
@@ -881,9 +936,8 @@
     const caja = [Math.min(...lats) - 0.03, Math.min(...lons) - 0.03,
                   Math.max(...lats) + 0.03, Math.max(...lons) + 0.03].join(',');
     try {
-      const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(
-        `[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"](${caja});` +
-        `nwr[amenity=shelter][shelter_type!="public_transport"](${caja}););out center 200;`));
+      const d = await overpass(`[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"](${caja});` +
+        `nwr[amenity=shelter][shelter_type!="public_transport"](${caja}););out center 200;`);
       sinNombre = d.elements.some(e => !esRefugio(e.tags || {}));
       return d.elements.filter(e => esRefugio(e.tags || {})).map(e => {
         const t = e.tags || {};
@@ -1053,10 +1107,9 @@
   async function lugaresZona(centro, radio) {
     const z = `(around:${Math.round(radio)},${centro.lat},${centro.lon})`;
     try {
-      const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(
-        `[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"]${z};` +
+      const d = await overpass(`[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"]${z};` +
         `nwr[amenity=shelter][shelter_type!="public_transport"]${z};` +
-        `node[place~"^(town|village|hamlet)$"]${z};);out center 600;`));
+        `node[place~"^(town|village|hamlet)$"]${z};);out center 600;`);
       sinNombre = d.elements.some(e => !e.tags?.place && !esRefugio(e.tags || {}));
       return d.elements.filter(e => e.tags?.place || esRefugio(e.tags || {})).map(e => {
         const t = e.tags || {};
@@ -1267,18 +1320,32 @@
   async function referencias(rutas) {
     const c = rutas.flatMap(r => r.geometry.coordinates);
     const lats = c.map(x => x[1]), lons = c.map(x => x[0]);
-    const caja = [Math.min(...lats) - 0.01, Math.min(...lons) - 0.01,
-                  Math.max(...lats) + 0.01, Math.max(...lons) + 0.01].join(',');
+    const caja = [Math.min(...lats) - 0.02, Math.min(...lons) - 0.025,
+                  Math.max(...lats) + 0.02, Math.max(...lons) + 0.025].join(',');
     const muestra = [c[0], c[Math.floor(c.length / 2)], c[c.length - 1]];
-    const overpass = q => pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q));
     const [puntos, zonas] = await Promise.all([
       overpass(`[out:json][timeout:25];(node[natural~"^(peak|saddle)$"][name](${caja});` +
         `node[mountain_pass=yes][name](${caja});nwr[natural=water][name](${caja});` +
-        `node[waterway=waterfall](${caja});node[tourism=viewpoint][name](${caja}););out center 400;`).catch(() => null),
+        `node[waterway=waterfall](${caja});node[tourism=viewpoint][name](${caja});` +
+        `nwr[natural~"^(beach|cape)$"][name](${caja});nwr[man_made=lighthouse][name](${caja});` +
+        `node[place~"^(town|village|hamlet)$"][name](${caja}););out center 500;`).catch(() => null),
       overpass('[out:json][timeout:25];(' + muestra.map(q => `is_in(${q[1]},${q[0]});`).join('') +
         ')->.a;(area.a[boundary~"^(protected_area|national_park)$"];area.a[admin_level="4"];);out tags;').catch(() => null)
     ]);
-    return { puntos, zonas };
+    if (puntos) return { puntos, zonas };
+    // Reserva: playas, cimas, miradores y pueblos con el segundo buscador
+    const centro = { lat: muestra[1][1], lon: muestra[1][0] };
+    const listas = [];
+    for (const [clave, valorEtiqueta] of [['natural', 'peak'], ['natural', 'beach'], ['tourism', 'viewpoint'], ['place', 'village']]) {
+      // De una en una: si se piden a la vez, el buscador las rechaza
+      try {
+        const l = await cercanos(centro, `${clave}:${valorEtiqueta}`, 6);
+        listas.push(l.filter(x => x.nombre).map(x => ({ lat: x.lat, lon: x.lon, tags: { [clave]: valorEtiqueta, name: x.nombre } })));
+      } catch { listas.push(null); }
+      await new Promise(x => setTimeout(x, 1100));
+    }
+    const hay = listas.filter(Boolean);
+    return { zonas, puntos: hay.length ? { elements: hay.flat() } : null };
   }
 
   async function finalizar(titulo) {
@@ -1292,7 +1359,7 @@
       resumen.append(t);
       return t;
     };
-    const hueco = anadir(tarjeta('Referencias de la zona', '<p>Buscando cimas, collados y espacios protegidos…</p>'), 'ruta');
+    const hueco = anadir(tarjeta('Referencias de la zona', '<p>Buscando cimas, playas, miradores, pueblos y espacios protegidos…</p>'), 'ruta');
     anadir(tarjeta('Dossier para compartir',
       '<label for="dNombre">Nombre de la actividad</label><input id="dNombre">' +
       (esMonitor() ? '<label for="dResp">Monitor o grupo</label><input id="dResp">' +
@@ -1310,21 +1377,32 @@
     const comunidad = [...new Set(nombres.filter(t => t.admin_level === '4').map(t => t.name))];
     const protegidos = [...new Set(nombres.filter(t => t.admin_level !== '4').map(t => t.name).filter(Boolean))];
     const tipos = t => t.natural === 'peak' ? 'Cima' : t.natural === 'saddle' || t.mountain_pass ? 'Collado'
-      : t.natural === 'water' ? 'Agua' : t.waterway ? 'Cascada' : 'Mirador';
+      : t.natural === 'water' ? 'Agua' : t.waterway ? 'Cascada' : t.natural === 'beach' ? 'Playa'
+      : t.natural === 'cape' ? 'Cabo' : t.man_made === 'lighthouse' ? 'Faro' : t.place ? 'Pueblo' : 'Mirador';
     const puntos = (ref.puntos?.elements || []).map(e => ({ lat: e.lat ?? e.center.lat, lon: e.lon ?? e.center.lon,
-      nombre: e.tags.name || 'Cascada', tipo: tipos(e.tags), ele: e.tags.ele, grande: true }));
+      nombre: e.tags.name || (e.tags.waterway ? 'Cascada' : 'Sin nombre'), tipo: tipos(e.tags), ele: e.tags.ele, grande: true }));
     let html = '';
     if (comunidad.length) html += `<p><b>Comunidad:</b> ${limpio(comunidad.join(', '))}</p>`;
     html += ref.zonas === null ? '<p>No he podido comprobar si hay espacios protegidos.</p>'
       : protegidos.length ? `<p><b>Espacios protegidos detectados:</b> ${limpio(protegidos.join(', '))}. Consulta sus normas.</p>`
       : '<p>No he detectado espacios protegidos en tres puntos de la ruta. Puede haberlos.</p>';
-    if (ref.puntos === null) html += '<p>El buscador de cimas y collados no responde.</p>';
+    if (ref.puntos === null) html += '<p>El buscador de referencias no responde ahora. Vuelve a calcular en un minuto.</p>';
     else rutas.forEach((r, i) => {
       let ultimo = -3;
-      const l = cerca(r, puntos).filter(x => x.metros < 500)
+      const l = cerca(r, puntos).filter(x => x.metros < 800)
         .filter(x => x.km - ultimo >= 3 && (ultimo = x.km, true)).slice(0, 6);
       if (l.length) html += `<h3>Recorrido ${i + 1}</h3><ul>` + l.map(x =>
         `<li>${x.tipo}: ${limpio(x.nombre)}${x.ele ? ' (' + limpio(x.ele) + ' m)' : ''}, km ${x.km.toFixed(1)}</li>`).join('') + '</ul>';
+      else {
+        // Nada pegado al camino: se enseña lo más cercano
+        const vistos = {};
+        // Como mucho dos de cada tipo, para que haya variedad
+        const lejos = cerca(r, puntos).sort((a, b) => a.metros - b.metros)
+          .filter(x => (vistos[x.tipo] = (vistos[x.tipo] || 0) + 1) <= 2).slice(0, 6);
+        html += lejos.length ? `<h3>Cerca del recorrido ${i + 1}</h3><ul>` + lejos.map(x =>
+          `<li>${x.tipo}: ${limpio(x.nombre)}, a ${(x.metros / 1000).toFixed(1)} km</li>`).join('') + '</ul>'
+          : '<p>El mapa no tiene referencias con nombre junto a esta ruta.</p>';
+      }
     });
     const m = rutas[0].geometry.coordinates[0];
     html += '<h3>Comparar en otras webs</h3><ul>' +
