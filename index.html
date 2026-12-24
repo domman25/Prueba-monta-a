@@ -133,6 +133,14 @@
     #resumen > [data-tab="ruta"]:nth-child(n+3) { grid-column: span 2; }
     #mapaRuta { height: 460px; }
   }
+  select { width: 100%; margin-top: 6px; padding: 14px; font: inherit; border-radius: 6px;
+    border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); }
+  .sugerencias { list-style: none; margin: 4px 0 0; padding: 0; border: 1px solid var(--borde); border-radius: 6px; }
+  .sugerencias:empty { display: none; }
+  .sugerencias button { margin: 0; text-align: left; background: var(--caja); color: var(--texto);
+    border: 0; border-bottom: 1px solid var(--borde); border-radius: 0; font-weight: 400; }
+  .mapaR { height: 300px; margin-top: 12px; border-radius: 6px; }
+  .etapa { border-left: 4px solid var(--verde); padding-left: 10px; margin: 10px 0; }
 </style>
 </head>
 <body>
@@ -179,6 +187,13 @@
     <label for="fecha">Día de la ruta</label>
     <input id="fecha" type="date" required>
 
+    <label for="dias">¿En cuántos días?</label>
+    <select id="dias"><option value="1">En el día</option><option value="2">2 días</option>
+      <option value="3">3 días</option><option value="4">4 días</option><option value="5">5 días</option></select>
+
+    <label for="noche">Si hay noche, ¿dónde quieres dormir?</label>
+    <select id="noche"><option value="refugio">Refugio</option><option value="vivac">Vivac</option></select>
+
     <label for="hora">Hora de salida</label>
     <input id="hora" type="time" value="09:00" required>
 
@@ -208,6 +223,8 @@
 
   // Busca un lugar en Photon (datos de OpenStreetMap)
   async function buscarLugar(texto) {
+    const c = coordenadas(texto);
+    if (c) return c;
     const respuesta = await fetch(
       'https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(texto));
     if (!respuesta.ok) throw new Error('El buscador no responde.');
@@ -401,7 +418,7 @@
       cifra(`−${alt.baja} m`, 'Bajada') +
       cifra(`${alt.sube + alt.baja} m`, 'Desnivel total') +
       cifra(`${alt.alta} m`, 'Altura máxima') +
-      '</div>' + perfil(ruta) +
+      '</div><div class="mapaR"></div>' + perfil(ruta) + '<div class="extra"></div>' +
       `<button type="button" class="suave" data-gpx="${guardadas.push(ruta) - 1}">⬇ Guardar GPX para el GPS</button>` +
       (ruta.repetido === undefined ? '' :
         `<p>Ida y vuelta. Repite aproximadamente un ${ruta.repetido} % del camino de ida.</p>`) +
@@ -451,24 +468,6 @@
       '<p>Comprueba las señales y no bloquees portones ni caminos.</p>';
   }
 
-  let mapaRuta;
-  function dibujar(rutas, inicio, fin, coches) {
-    if (mapaRuta) mapaRuta.remove();
-    mapaRuta = L.map('mapaRuta');
-    L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-      maxZoom: 17, attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)'
-    }).addTo(mapaRuta);
-    const lineas = rutas.map((r, i) => L.polyline(
-      r.geometry.coordinates.map(c => [c[1], c[0]]), { color: COLORES[r.repetido === undefined ? i : 2], weight: 4 }
-    ).addTo(mapaRuta));
-    const punto = (l, texto) => L.circleMarker([l.lat, l.lon], { radius: 8 })
-      .addTo(mapaRuta).bindTooltip(texto, { permanent: true });
-    punto(inicio, 'Salida');
-    punto(fin, 'Destino');
-    (coches || []).forEach((c, i) => punto(c, `P${i + 1}`));
-    mapaRuta.fitBounds(L.featureGroup(lineas).getBounds(), { padding: [20, 20] });
-  }
-
   formulario.addEventListener('submit', async evento => {
     evento.preventDefault();
     const salida = valor('salida'), destino = valor('destino');
@@ -485,7 +484,7 @@
       if (!encontradas.length) {
         throw new Error('No he podido trazar la ruta. Marca los puntos sobre un camino.');
       }
-      if (encontradas[0].distance > 60000) {
+      if (encontradas[0].distance > 60000 * Number(valor('dias') || 1)) {
         throw new Error(`Salen más de 60 km. Comprueba los puntos: ${inicio.nombre} → ${fin.nombre}`);
       }
       const datos = { routes: encontradas };
@@ -520,14 +519,15 @@
       resumen.textContent = 'Buscando aparcamiento…';
       const coches = await aparcamientos(inicio);
 
-      const total = andando + Math.floor(andando) * 10 / 60;
+      const porDia = andando / Number(valor('dias') || 1);
+      const total = porDia + Math.floor(porDia) * 10 / 60;
       const [hh, mm] = valor('hora').split(':').map(Number);
       const llegada = hh * 60 + mm + Math.round(total * 60);
       const reloj = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
       const ocaso = t1?.daily?.sunset[0]?.slice(11);
       const limite = ocaso ? Number(ocaso.slice(0, 2)) * 60 + Number(ocaso.slice(3)) : 18 * 60;
       const horario = tarjeta('Tu horario',
-        `<p>Sales a las <b>${valor('hora')}</b> y terminas hacia las <b>${reloj(llegada)}</b>` +
+        `<p>Sales a las <b>${valor('hora')}</b> y terminas ${Number(valor('dias')) > 1 ? 'cada día, de media,' : ''} hacia las <b>${reloj(llegada)}</b>` +
         `${llegada >= 1440 ? ' de otro día' : ''}.</p>` +
         (llegada > limite - 60 ? `<p><strong>⚠️ Vas muy justo de luz (anochece ${ocaso || 'hacia las 18:00'}). Sal antes o acorta.</strong></p>` : ''));
       const extras = tarjeta('Seguridad', 
@@ -538,19 +538,19 @@
 
       resumen.innerHTML = horario +
         tarjeta('Tu recorrido', `<strong>${limpio(inicio.nombre)} → ${limpio(fin.nombre)}</strong>
-          <div id="mapaRuta"></div>`) +
+          <p>Cada ruta tiene su propio mapa.</p>`) +
         rutas +
         tarjeta('Parte del tiempo', parte('Salida', t1) + parte('Destino', t2) +
           '<p><small>💧 probabilidad de lluvia · 💨 rachas en km/h</small></p>' +
           (frio ? '<p><strong>Posible frío o nieve: consulta AEMET y valora crampones.</strong></p>' : '')) +
         tarjeta(`Mochila por persona (${bucle ? 'circular' : 'solo ida'}, sois ${personas})`,
-          mochila(andando, frio, calor)) +
+          mochila(porDia, frio, calor) + noches()) +
         tarjeta('Dónde dejar el coche', textoCoche(coches, inicio)) + extras +
         `<p><small>Cálculos aproximados. No asegura que el camino sea seguro.
         Datos: © OpenStreetMap, BRouter, Open-Meteo.com</small></p>`;
       irAPaso(3);
       repartir();
-      dibujar(bucle ? [datos.routes[0], datos.routes[1], bucle].filter(Boolean) : datos.routes, inicio, fin, coches);
+      await completar(inicio, fin, coches);
       resumen.scrollIntoView?.({ behavior: 'smooth' });
     } catch (error) {
       resumen.textContent = error instanceof TypeError
@@ -691,6 +691,174 @@
     }));
     todos('#pestanas button').forEach(b => b.onclick = () => ver(b.dataset.ver));
     irAPaso(1);
+  }
+
+  // --- Sugerencias al escribir y coordenadas ---
+  function coordenadas(texto) {
+    const m = String(texto).trim().match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+    if (!m || Math.abs(m[1]) > 90 || Math.abs(m[2]) > 180) return null;
+    return { lat: Number(m[1]), lon: Number(m[2]), nombre: `${m[1]}, ${m[2]}` };
+  }
+
+  ['salida', 'destino'].forEach(id => {
+    const input = document.getElementById(id);
+    if (!input?.after) return;
+    const lista = document.createElement('ul');
+    lista.className = 'sugerencias';
+    input.after(lista);
+    input.autocomplete = 'off';
+    let espera;
+    input.addEventListener('input', () => {
+      clearTimeout(espera);
+      lista.textContent = '';
+      const texto = input.value.trim();
+      const c = coordenadas(texto);
+      if (c) { marcas[id] = c; return; }
+      if (texto.length < 3) return;
+      espera = setTimeout(async () => {
+        try {
+          const d = await pedir('https://photon.komoot.io/api/?limit=5&lat=40.4&lon=-5.7&q=' + encodeURIComponent(texto));
+          if (input.value.trim() !== texto) return;
+          lista.textContent = '';
+          d.features.forEach(f => {
+            const q = f.properties, [lon, lat] = f.geometry.coordinates;
+            const nombre = [...new Set([q.name, q.city, q.county, q.state])].filter(Boolean).join(', ');
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = nombre;
+            b.onclick = () => { input.value = nombre; marcas[id] = { lat, lon, nombre }; lista.textContent = ''; };
+            const li = document.createElement('li');
+            li.append(b);
+            lista.append(li);
+          });
+        } catch { /* sin sugerencias: se buscará al calcular */ }
+      }, 400);
+    });
+  });
+
+  // --- Mapas, refugios y etapas ---
+  let mapas = [];
+
+  async function buscarRefugios(rutas) {
+    const c = rutas.flatMap(r => r.geometry.coordinates);
+    const lats = c.map(x => x[1]), lons = c.map(x => x[0]);
+    const caja = [Math.min(...lats) - 0.03, Math.min(...lons) - 0.03,
+                  Math.max(...lats) + 0.03, Math.max(...lons) + 0.03].join(',');
+    try {
+      const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(
+        `[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"](${caja});` +
+        `nwr[amenity=shelter][shelter_type!="public_transport"](${caja}););out center 200;`));
+      return d.elements.map(e => {
+        const t = e.tags || {};
+        const grande = t.tourism === 'alpine_hut';
+        return { lat: e.lat ?? e.center.lat, lon: e.lon ?? e.center.lon,
+          grande, dormir: grande || t.tourism === 'wilderness_hut',
+          nombre: t.name || (grande ? 'Refugio guardado' : 'Abrigo sin nombre'),
+          tipo: grande ? 'Refugio gestionado' : t.tourism === 'wilderness_hut' ? 'Refugio libre' : 'Abrigo simple',
+          gestor: t.operator || '', telefono: t.phone || t['contact:phone'] || '' };
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  // Posición de cada refugio respecto a una ruta
+  function cerca(ruta, refugios) {
+    const c = ruta.geometry.coordinates, km = [0];
+    for (let i = 1; i < c.length; i++) km.push(km[i - 1] + metrosEntre(c[i - 1], c[i]) / 1000);
+    return refugios.map(r => {
+      let i = 0, m = Infinity;
+      c.forEach((q, j) => { const d = metrosEntre(q, [r.lon, r.lat]); if (d < m) { m = d; i = j; } });
+      return { ...r, i, metros: Math.round(m), km: km[i] };
+    }).filter(r => r.metros < (r.grande ? 3000 : 600)).sort((a, b) => a.km - b.km);
+  }
+
+  function etapas(ruta, lista, dias, noche) {
+    const c = ruta.geometry.coordinates;
+    const acum = [{ km: 0, sube: 0, baja: 0, e: 0 }];
+    let base = c[0][2] ?? 0;
+    for (let i = 1; i < c.length; i++) {
+      const km = metrosEntre(c[i - 1], c[i]) / 1000, a = acum[i - 1];
+      let sube = 0, baja = 0;
+      const d = (c[i][2] ?? base) - base;
+      if (Math.abs(d) >= 5) { if (d > 0) sube = d; else baja = -d; base += d; }
+      acum.push({ km: a.km + km, sube: a.sube + sube, baja: a.baja + baja, e: a.e + km + sube / 100 });
+    }
+    const tramo = acum[acum.length - 1].e / dias;
+    const cortes = [{ i: 0 }];
+    for (let n = 1; n < dias; n++) {
+      const antes = cortes[n - 1].i;
+      let corte;
+      if (noche === 'refugio') {
+        corte = lista.filter(r => r.dormir && r.i > antes && Math.abs(acum[r.i].e - n * tramo) < tramo * 0.4)
+          .sort((a, b) => Math.abs(acum[a.i].e - n * tramo) - Math.abs(acum[b.i].e - n * tramo))[0];
+      }
+      if (!corte) {
+        const i = acum.findIndex(a => a.e >= n * tramo);
+        corte = { i: Math.max(i, antes), suelto: true };
+      }
+      cortes.push(corte);
+    }
+    cortes.push({ i: c.length - 1, fin: true });
+    return cortes.slice(1).map((corte, n) => {
+      const a = acum[cortes[n].i], b = acum[corte.i];
+      const km = b.km - a.km, sube = Math.round(b.sube - a.sube);
+      const lugar = corte.fin ? 'Final de la ruta'
+        : noche === 'vivac' ? `Noche a unos ${Math.round(c[corte.i][2] ?? 0)} m de altura (vivac sin confirmar)`
+        : corte.suelto ? '⚠️ No hay refugio registrado aquí: busca alojamiento o cambia los días'
+        : `Noche en ${limpio(corte.nombre)} (${corte.tipo.toLowerCase()}, a ${corte.metros} m del camino)`;
+      return { punto: corte.fin || !corte.suelto || noche === 'vivac' ? c[corte.i] : null,
+        html: `<div class="etapa"><b>Día ${n + 1}</b>: ${km.toFixed(1)} km · +${sube} m · −${Math.round(b.baja - a.baja)} m · ` +
+          `${horas(km / 4.5 + sube / 600)} andando<br>${lugar}</div>` };
+    });
+  }
+
+  function noches() {
+    const dias = Number(valor('dias') || 1);
+    if (dias === 1) return '';
+    const equipo = valor('noche') === 'vivac' ? 'saco de montaña, esterilla y funda de vivac' : 'saco o saco sábana y tapones';
+    return `<p><b>Son ${dias} días:</b> las cantidades de arriba son por día. Añade ${equipo}, ` +
+      'ropa seca, hornillo si vas a cocinar y un plan para reponer agua.</p>';
+  }
+
+  async function completar(inicio, fin, coches) {
+    mapas.forEach(m => m.remove());
+    mapas = [];
+    const dias = Number(valor('dias') || 1), noche = valor('noche');
+    const refugios = await buscarRefugios(guardadas);
+    const cajasMapa = todos('.mapaR'), extras = todos('.extra');
+    guardadas.forEach((ruta, n) => {
+      const lista = refugios ? cerca(ruta, refugios) : [];
+      const plan = dias > 1 ? etapas(ruta, lista, dias, noche) : [];
+      if (extras[n]) {
+        extras[n].innerHTML = (plan.length ? '<h3>Etapas</h3>' + plan.map(x => x.html).join('') : '') +
+          '<h3>Refugios en el camino</h3>' +
+          (refugios === null ? '<p>El buscador de refugios no responde.</p>'
+            : !lista.length ? '<p>No hay refugios registrados cerca de esta ruta.</p>'
+            : '<ul>' + lista.map(r => `<li><b>${limpio(r.nombre)}</b>: ${r.tipo}, km ${r.km.toFixed(1)}, a ${r.metros} m` +
+              `${r.gestor ? '. Gestiona: ' + limpio(r.gestor) : ''}${r.telefono ? '. Tel. ' + limpio(r.telefono) : ''}</li>`).join('') +
+              '</ul><p><small>Confirma que esté abierto y reserva antes de ir.</small></p>') +
+          (dias > 1 && noche === 'vivac' ? '<p><strong>Vivac: no puedo confirmar que sea legal aquí. Pregunta a la Junta de Castilla y León o al ayuntamiento antes de ir. No cuentes con poder montar tienda.</strong></p>' : '');
+      }
+      if (!cajasMapa[n]) return;
+      const mapa = L.map(cajasMapa[n]);
+      mapas.push(mapa);
+      L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+        maxZoom: 17, attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)'
+      }).addTo(mapa);
+      const puntos = ruta.geometry.coordinates.map(c => [c[1], c[0]]);
+      L.polyline(puntos, { color: '#fff', weight: 9 }).addTo(mapa);
+      const linea = L.polyline(puntos, { color: '#d5008f', weight: 5 }).addTo(mapa);
+      const marca = (lat, lon, texto, fijo) => L.circleMarker([lat, lon],
+        { radius: 7, color: '#111', fillColor: '#fff', fillOpacity: 1 })
+        .addTo(mapa).bindTooltip(texto, { permanent: fijo });
+      marca(inicio.lat, inicio.lon, 'Salida', true);
+      marca(fin.lat, fin.lon, 'Destino', true);
+      (coches || []).forEach((c, i) => marca(c.lat, c.lon, `P${i + 1}`, true));
+      lista.forEach(r => marca(r.lat, r.lon, '🛖 ' + limpio(r.nombre), false));
+      plan.slice(0, -1).forEach((x, i) => x.punto && marca(x.punto[1], x.punto[0], `Noche ${i + 1}`, true));
+      mapa.fitBounds(linea.getBounds(), { padding: [20, 20] });
+    });
   }
 </script>
 </body>
