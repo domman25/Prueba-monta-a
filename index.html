@@ -92,6 +92,47 @@
     background: var(--caja); color: var(--texto); border: 1px solid var(--borde); }
   #pestanas span { display: block; font-size: 0.75rem; }
   #pestanas button.activo { background: var(--verde); color: var(--boton); }
+
+  /* --- Estilo deportivo, móvil y ordenador --- */
+  :root { --fondo: #f5f5f7; --caja: #fff; --texto: #242428; --suave: #6d6d78;
+    --borde: #dfdfe8; --verde: #fc4c02; --boton: #fff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fondo: #121214; --caja: #1d1d20; --texto: #f2f2f5; --suave: #a5a5b0;
+      --borde: #35353b; --verde: #fc5200; --boton: #fff; }
+  }
+  body { font-family: Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  header { background: var(--caja); border-top: 4px solid var(--verde);
+    border-bottom: 1px solid var(--borde); }
+  header div { max-width: 1040px; padding: 14px 16px; }
+  header svg { display: none; }
+  h1 { font-size: 1.5rem; font-weight: 800; color: var(--verde); }
+  h2 { font-weight: 800; letter-spacing: -0.01em; }
+  h3 { font-size: 0.8rem; text-transform: uppercase; color: var(--suave); }
+  main { max-width: 1040px; padding: 16px; }
+  #pasos, form, #otra { max-width: 520px; margin-left: auto; margin-right: auto; }
+  #otra { display: block; }
+  form, .tarjeta { border-radius: 8px; box-shadow: 0 1px 3px #0000000f; }
+  input, button { border-radius: 6px; }
+  .tarjeta { margin-top: 0; padding: 16px; min-width: 0; }
+  .tarjeta h2 { font-size: 1.05rem; }
+  .cifras { gap: 0; }
+  .cifras div { background: none; border-radius: 0; border-bottom: 1px solid var(--borde); padding: 10px 4px; }
+  .cifras b { font-weight: 800; }
+  .cifras span { text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.03em; }
+  .lista label { display: flex; align-items: center; margin: 0; padding: 7px 0; }
+  .lista input { margin-top: 0; }
+  #resumen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+  #pestanas { max-width: 1040px; margin: 0 auto 12px; }
+  #pestanas button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; }
+  #pestanas button.activo { background: var(--caja); color: var(--verde); border-bottom-color: var(--verde); }
+  @media (min-width: 760px) {
+    #resumen { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    #resumen > * { grid-column: span 3; }
+    #resumen > p, #resumen > [data-tab="ruta"]:nth-child(-n+2),
+    #resumen > [data-tab="tiempo"] { grid-column: 1 / -1; }
+    #resumen > [data-tab="ruta"]:nth-child(n+3) { grid-column: span 2; }
+    #mapaRuta { height: 460px; }
+  }
 </style>
 </head>
 <body>
@@ -308,15 +349,14 @@
     const equipo = [['Mochila', 900], ['Chubasquero cortavientos', 350], ['Ropa de abrigo', 600],
       ['Frontal', 100], ['Móvil', 200], ['Botiquín', 250]];
     if (frio) equipo.push(['Gorro y guantes', 150], ['Manta térmica', 60]);
-    const gramos = [...equipo, ...comida].reduce((t, x) => t + x[1], agua * 1000);
     const kcal = comida.reduce((t, x) => t + x[2], 0);
     const lista = l => '<ul class="lista">' + l.map(x =>
-      `<li><label><input type="checkbox"><span>${x[0]}: ${x[1]} g</span></label></li>`).join('') + '</ul>';
+      `<li><label><input type="checkbox"><span>${x[0]}</span></label></li>`).join('') + '</ul>';
     return '<div class="cifras">' +
       `<div><b>${gasto} kcal</b><span>Gasto caminando</span></div>` +
       `<div><b>${kcal} kcal</b><span>Comida que llevas</span></div>` +
       `<div><b>${agua} L</b><span>Agua</span></div>` +
-      `<div><b>${(gramos / 1000).toFixed(1)} kg</b><span>Peso de la mochila</span></div></div>` +
+      '</div>' +
       '<h3>Comida</h3>' + lista(comida) + '<h3>Equipo</h3>' + lista(equipo) +
       '<p>Además, botas puestas y mapa descargado. Estimación por persona.</p>';
   }
@@ -325,7 +365,7 @@
     `<div><b>${valorCifra}</b><span>${nombre}</span></div>`;
   const tarjeta = (titulo, contenido) =>
     `<section class="tarjeta"><h2>${titulo}</h2>${contenido}</section>`;
-  const COLORES = ['#d9480f', '#1c6dd0', '#8e24aa'];
+  const COLORES = ['#fc4c02', '#1c6dd0', '#8e24aa'];
 
   const metrosEntre = (a, b) => Math.hypot((a[1] - b[1]) * 111320,
     (a[0] - b[0]) * 111320 * Math.cos(a[1] * Math.PI / 180));
@@ -391,7 +431,8 @@
       }).filter(Boolean).sort((a, b) => a.metros - b.metros);
       const calles = todos.filter(x => !x.oficial)
         .filter((x, i, l) => l.findIndex(y => y.nombre === x.nombre) === i);
-      return [...todos.filter(x => x.oficial).slice(0, 4), ...calles.slice(0, 3)];
+      const oficiales = todos.filter(x => x.oficial).slice(0, 2);
+      return [...oficiales, ...calles.slice(0, 3 - oficiales.length)];
     } catch {
       return null;
     }
@@ -489,7 +530,7 @@
         `<p>Sales a las <b>${valor('hora')}</b> y terminas hacia las <b>${reloj(llegada)}</b>` +
         `${llegada >= 1440 ? ' de otro día' : ''}.</p>` +
         (llegada > limite - 60 ? `<p><strong>⚠️ Vas muy justo de luz (anochece ${ocaso || 'hacia las 18:00'}). Sal antes o acorta.</strong></p>` : ''));
-      const extras = tarjeta('Seguridad', '<a class="sos" href="tel:112">📞 Llamar al 112</a>' +
+      const extras = tarjeta('Seguridad', 
         '<p>Avisa a alguien de tu recorrido y de la hora a la que vuelves.</p>' +
         '<button type="button" class="suave" data-compartir>Compartir mi plan</button>');
       plan = `Ruta: ${inicio.nombre} → ${fin.nombre}. Día ${fecha}, salida ${valor('hora')}, ` +
