@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nueva ruta</title>
+<style>
+  :root {
+    color-scheme: light;
+    --fondo: #edf1ea; --caja: #ffffff; --texto: #17261d; --suave: #56685c;
+    --borde: #c5d1c7; --verde: #1f6b45; --boton: #ffffff; --cielo: #cfe4e8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --fondo: #0f1813; --caja: #18261d; --texto: #e8f0ea; --suave: #a3b6a9;
+      --borde: #34483a; --verde: #7fd1a3; --boton: #0d1a12; --cielo: #172c33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, sans-serif;
+    background: var(--fondo); color: var(--texto);
+  }
+  header { background: var(--cielo); }
+  header div { max-width: 440px; margin: 0 auto; padding: 28px 20px 4px; }
+  h1 { margin: 0; font-size: 2.2rem; letter-spacing: -0.02em; }
+  header p { margin: 6px 0 0; color: var(--suave); }
+  header svg { display: block; width: 100%; height: 80px; }
+  main { max-width: 440px; margin: 0 auto; padding: 20px; }
+  form, #resumen {
+    background: var(--caja); border: 1px solid var(--borde);
+    border-radius: 16px; padding: 20px;
+  }
+  label { display: block; margin-top: 16px; font-weight: 600; }
+  label:first-child { margin-top: 0; }
+  input, button {
+    width: 100%; margin-top: 6px; padding: 14px;
+    font: inherit; border-radius: 10px;
+  }
+  input { border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); }
+  input:focus-visible, button:focus-visible { outline: 3px solid var(--verde); outline-offset: 2px; }
+  button {
+    margin-top: 24px; border: 0; font-weight: 700;
+    background: var(--verde); color: var(--boton);
+  }
+  button:disabled { opacity: 0.6; }
+  #resumen { white-space: pre-line; line-height: 1.6; border-left: 6px solid var(--verde); }
+  #resumen:empty { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Nueva ruta</h1>
+    <p>Dime de dónde sales y a dónde vas.</p>
+  </div>
+  <svg viewBox="0 0 400 80" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 80V55L70 20l55 35 80-50 75 55 50-30 70 40v10Z" fill="var(--verde)" opacity=".35"/>
+    <path d="M0 80V65l110-25 90 30 100-28 100 28v10Z" fill="var(--fondo)"/>
+  </svg>
+</header>
+<main>
+
+  <form id="formulario">
+    <label for="salida">Punto de salida</label>
+    <input id="salida" required>
+
+    <label for="destino">Destino</label>
+    <input id="destino" required>
+
+    <label for="personas">Número de personas</label>
+    <input id="personas" type="number" min="1" step="1" inputmode="numeric" required>
+    <button type="submit">Buscar lugares</button>
+  </form>
+
+  <p id="resumen" role="status"></p>
+</main>
+
+<script>
+  const formulario = document.getElementById('formulario');
+  const resumen = document.getElementById('resumen');
+  const valor = id => document.getElementById(id).value.trim();
+
+  const boton = formulario.querySelector('button');
+
+  // Busca un lugar en Photon (datos de OpenStreetMap)
+  async function buscarLugar(texto) {
+    const respuesta = await fetch(
+      'https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(texto));
+    if (!respuesta.ok) throw new Error('El buscador no responde.');
+    const datos = await respuesta.json();
+    const lugar = datos.features[0];
+    if (!lugar) throw new Error(`No encuentro "${texto}". Añade el pueblo o la provincia.`);
+
+    const [lon, lat] = lugar.geometry.coordinates;
+    const p = lugar.properties;
+    const nombre = [p.name || texto, p.city, p.state, p.country]
+      .filter(Boolean).join(', ');
+    return { nombre, lat, lon };
+  }
+
+  const describir = l => `${l.nombre} (${l.lat.toFixed(5)}, ${l.lon.toFixed(5)})`;
+
+  formulario.addEventListener('submit', async evento => {
+    evento.preventDefault(); // evita que la página se recargue
+
+    const salida = valor('salida');
+    const destino = valor('destino');
+
+    if (!salida || !destino) {
+      resumen.textContent = 'Escribe el punto de salida y el destino.';
+      return;
+    }
+
+    boton.disabled = true;
+    resumen.textContent = 'Buscando…';
+
+    try {
+      const inicio = await buscarLugar(salida);
+      const fin = await buscarLugar(destino);
+      resumen.textContent =
+        `Salida: ${describir(inicio)}\n` +
+        `Destino: ${describir(fin)}\n` +
+        `Personas: ${valor('personas')}.\n` +
+        'Datos: © colaboradores de OpenStreetMap';
+    } catch (error) {
+      resumen.textContent = error instanceof TypeError
+        ? 'No hay conexión con el buscador. Revisa internet.'
+        : error.message;
+    } finally {
+      boton.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
