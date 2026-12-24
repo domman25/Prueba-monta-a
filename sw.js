@@ -1,7 +1,9 @@
 // Guarda la app y los mapas vistos para usarlos sin cobertura
-const APP = 'rutas-app-1', MAPAS = 'rutas-mapas-1';
+const APP = 'rutas-app-2', MAPAS = 'rutas-mapas-1';
 const LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
-const BASE = ['./', 'index.html', 'extras.js', LEAFLET + 'leaflet.min.js', LEAFLET + 'leaflet.min.css'];
+const BASE = ['./', 'index.html', 'extras.js',
+  'fuentes/barlow-latin-400.woff2', 'fuentes/barlow-latin-600.woff2', 'fuentes/barlow-latin-700.woff2',
+  'fuentes/barlow-condensed-600.woff2', 'fuentes/barlow-condensed-700.woff2', LEAFLET + 'leaflet.min.js', LEAFLET + 'leaflet.min.css'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(APP).then(c => c.addAll(BASE)).then(() => self.skipWaiting()));

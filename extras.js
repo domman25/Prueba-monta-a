@@ -321,6 +321,7 @@
       if (t) g.before(t);
       g.before(boton('Seguir esta ruta', () => seguir(ruta, titulo), 'principal'));
     });
+    elegirRuta();
     const primera = todos('#resumen .tarjeta')[0];
     if (!primera) return;
     const guardar = boton('⭐ Guardar este plan', () => {
@@ -339,6 +340,29 @@
     }
   }
 
+  // Si hay varias rutas o días, se ven de una en una
+  function elegirRuta() {
+    const tarjetas = todos('#resumen [data-gpx]').map(g => g.closest('.tarjeta'));
+    if (tarjetas.length < 2) return;
+    const barra = crear('section', '', 'tarjeta elegir');
+    barra.dataset.tab = 'ruta';
+    const ver = n => {
+      tarjetas.forEach((t, i) => t.classList.toggle('aparte', i !== n));
+      [...barra.children].forEach((b, i) => {
+        b.classList.toggle('activo', i === n);
+        b.setAttribute('aria-pressed', i === n);
+      });
+      const mapa = mapas[Number(tarjetas[n].querySelector('[data-gpx]').dataset.gpx)];
+      mapa?.invalidateSize();
+    };
+    tarjetas.forEach((t, i) => {
+      const titulo = t.querySelector('h2').textContent.replace('●', '').split('·')[0].trim();
+      barra.append(boton(titulo, () => ver(i), ''));
+    });
+    tarjetas[0].before(barra);
+    ver(0);
+  }
+
   const finalizarBase = finalizar;
   finalizar = titulo => {
     finalizarBase(titulo);
@@ -354,7 +378,7 @@
   entrada.onchange = () => { if (entrada.files[0]) abrirGpx(entrada.files[0]); entrada.value = ''; };
   const mias = crear('div');
   mias.id = 'misRutas';
-  paso1.append(boton('📂 Abrir un GPX que me han pasado', () => entrada.click()), entrada, mias);
+  paso1.append(boton('Abrir un GPX que me han pasado', () => entrada.click()), entrada, mias);
   pintarGuardadas();
   el('otra').addEventListener('click', pintarGuardadas);
 
