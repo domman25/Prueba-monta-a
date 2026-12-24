@@ -141,6 +141,21 @@
     border: 0; border-bottom: 1px solid var(--borde); border-radius: 0; font-weight: 400; }
   .mapaR { height: 300px; margin-top: 12px; border-radius: 6px; }
   .etapa { border-left: 4px solid var(--verde); padding-left: 10px; margin: 10px 0; }
+  .modos { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 16px; }
+  .modos button { margin: 0; padding: 10px 4px; font-size: 0.9rem; background: var(--fondo);
+    color: var(--texto); border: 1px solid var(--borde); }
+  .modos button.activo { background: var(--verde); border-color: var(--verde); color: var(--boton); }
+  @media print {
+    header, #pasos, form, #pestanas, #otra, button { display: none !important; }
+    #resumen { display: block; }
+    #resumen .tarjeta[hidden] { display: block !important; }
+    .tarjeta { break-inside: avoid; margin-bottom: 10px; }
+    .mapaR { display: none; }
+  }
+  #pestanas { grid-template-columns: repeat(5, 1fr); }
+  textarea { width: 100%; margin-top: 6px; padding: 12px; font: inherit; border-radius: 6px;
+    border: 1px solid var(--borde); background: var(--fondo); color: var(--texto); }
+  #resumen > [data-tab="dossier"] { grid-column: 1 / -1; }
 </style>
 </head>
 <body>
@@ -160,6 +175,10 @@
   <form id="formulario">
     <div class="paso" data-paso="1">
     <h2>¿Por dónde vamos?</h2>
+    <div class="modos">
+      <button type="button" data-modo="normal">Ruta de A a B</button>
+      <button type="button" data-modo="travesia">Circular por varios días</button>
+    </div>
     <label for="salida">Punto de salida</label>
     <input id="salida" required>
     <details data-campo="salida">
@@ -170,6 +189,7 @@
     <button type="button" id="ubicacion" class="suave">📍 Salir desde donde estoy</button>
     <button type="button" id="invertir" class="suave">⇅ Invertir salida y destino</button>
 
+    <div id="bloqueDestino">
     <label for="destino">Destino</label>
     <input id="destino" required>
     <details data-campo="destino">
@@ -177,6 +197,7 @@
       <div class="mapa"></div>
     </details>
 
+    </div>
     <button type="button" id="siguiente">Siguiente →</button>
     </div>
 
@@ -192,7 +213,20 @@
       <option value="3">3 días</option><option value="4">4 días</option><option value="5">5 días</option></select>
 
     <label for="noche">Si hay noche, ¿dónde quieres dormir?</label>
-    <select id="noche"><option value="refugio">Refugio</option><option value="vivac">Vivac</option></select>
+    <select id="noche"><option value="refugio">Refugio</option><option value="vivac">Vivac</option><option value="ambas">Ambas: refugio si lo hay, si no vivac</option></select>
+
+    <div id="bloqueTravesia" hidden>
+      <label for="kmdia">Km por día que queréis andar</label>
+      <input id="kmdia" type="number" min="3" max="35" value="12">
+      <label for="maxsube">Subida máxima cómoda por día (m)</label>
+      <input id="maxsube" type="number" min="100" max="2000" step="50" value="600">
+      <label for="rumbo">¿Hacia dónde queréis ir?</label>
+      <select id="rumbo"><option value="180">Sur</option><option value="0">Norte</option>
+        <option value="90">Este</option><option value="270">Oeste</option></select>
+      <label>Sitios por donde pasar (opcional)</label>
+      <p><small>Si dejas un hueco vacío, la app propone el sitio. Puedes escribir un pueblo, refugio o coordenadas.</small></p>
+      <div id="puntosDia"></div>
+    </div>
 
     <label for="hora">Hora de salida</label>
     <input id="hora" type="time" value="09:00" required>
@@ -209,6 +243,7 @@
     <button type="button" data-ver="tiempo">⛅<span>Tiempo</span></button>
     <button type="button" data-ver="mochila">🎒<span>Mochila</span></button>
     <button type="button" data-ver="coche">🚗<span>Coche</span></button>
+    <button type="button" data-ver="dossier">📄<span>Dossier</span></button>
   </nav>
   <div id="resumen" role="status"></div>
   <button type="button" class="suave" id="otra" hidden>↺ Nueva búsqueda</button>
@@ -251,11 +286,8 @@
     });
     caja.addEventListener('toggle', () => {
       if (!caja.open || mapa) return;
-      mapa = L.map(caja.querySelector('.mapa')).setView([40.36, -5.72], 12);
-      L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-        maxZoom: 17,
-        attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)'
-      }).addTo(mapa);
+      mapa = L.map(caja.querySelector('.mapa')).setView([40.0, -3.7], 5);
+      capas(mapa);
       mapa.on('click', async e => {
         const { lat, lng } = e.latlng;
         marcas[campo] = { lat, lon: lng,
@@ -479,6 +511,9 @@
     try {
       const inicio = marcas.salida || await buscarLugar(salida);
       const fin = marcas.destino || await buscarLugar(destino);
+      if (metrosEntre([inicio.lon, inicio.lat], [fin.lon, fin.lat]) < 300) {
+        throw new Error('Sales y llegas al mismo sitio. Vuelve al paso 1 y elige «Circular por varios días».');
+      }
       const encontradas = [await senderos(inicio, fin, 0), await senderos(inicio, fin, 1)]
         .filter(Boolean);
       if (!encontradas.length) {
@@ -551,6 +586,7 @@
       irAPaso(3);
       repartir();
       await completar(inicio, fin, coches);
+      finalizar(`${inicio.nombre} - ${fin.nombre}`);
       resumen.scrollIntoView?.({ behavior: 'smooth' });
     } catch (error) {
       resumen.textContent = error instanceof TypeError
@@ -676,7 +712,7 @@
   }
 
   function siguiente() {
-    const vacio = ['salida', 'destino'].map($).find(x => !x.value.trim());
+    const vacio = (modo === 'travesia' ? ['salida'] : ['salida', 'destino']).map($).find(x => !x.value.trim());
     if (vacio) { vacio.setCustomValidity?.('Escribe o marca este punto'); vacio.reportValidity?.();
       vacio.setCustomValidity?.(''); return; }
     irAPaso(2);
@@ -700,7 +736,7 @@
     return { lat: Number(m[1]), lon: Number(m[2]), nombre: `${m[1]}, ${m[2]}` };
   }
 
-  ['salida', 'destino'].forEach(id => {
+  function sugerir(id) {
     const input = document.getElementById(id);
     if (!input?.after) return;
     const lista = document.createElement('ul');
@@ -717,7 +753,7 @@
       if (texto.length < 3) return;
       espera = setTimeout(async () => {
         try {
-          const d = await pedir('https://photon.komoot.io/api/?limit=5&lat=40.4&lon=-5.7&q=' + encodeURIComponent(texto));
+          const d = await pedir('https://photon.komoot.io/api/?limit=5&bbox=-18.5,27.4,4.6,44.1&q=' + encodeURIComponent(texto));
           if (input.value.trim() !== texto) return;
           lista.textContent = '';
           d.features.forEach(f => {
@@ -734,7 +770,8 @@
         } catch { /* sin sugerencias: se buscará al calcular */ }
       }, 400);
     });
-  });
+  }
+  ['salida', 'destino'].forEach(sugerir);
 
   // --- Mapas, refugios y etapas ---
   let mapas = [];
@@ -789,7 +826,7 @@
     for (let n = 1; n < dias; n++) {
       const antes = cortes[n - 1].i;
       let corte;
-      if (noche === 'refugio') {
+      if (noche !== 'vivac') {
         corte = lista.filter(r => r.dormir && r.i > antes && Math.abs(acum[r.i].e - n * tramo) < tramo * 0.4)
           .sort((a, b) => Math.abs(acum[a.i].e - n * tramo) - Math.abs(acum[b.i].e - n * tramo))[0];
       }
@@ -805,9 +842,10 @@
       const km = b.km - a.km, sube = Math.round(b.sube - a.sube);
       const lugar = corte.fin ? 'Final de la ruta'
         : noche === 'vivac' ? `Noche a unos ${Math.round(c[corte.i][2] ?? 0)} m de altura (vivac sin confirmar)`
+        : corte.suelto && noche === 'ambas' ? `Sin refugio cerca: vivac a unos ${Math.round(c[corte.i][2] ?? 0)} m (sin confirmar)`
         : corte.suelto ? '⚠️ No hay refugio registrado aquí: busca alojamiento o cambia los días'
         : `Noche en ${limpio(corte.nombre)} (${corte.tipo.toLowerCase()}, a ${corte.metros} m del camino)`;
-      return { punto: corte.fin || !corte.suelto || noche === 'vivac' ? c[corte.i] : null,
+      return { punto: corte.fin || !corte.suelto || noche !== 'refugio' ? c[corte.i] : null,
         html: `<div class="etapa"><b>Día ${n + 1}</b>: ${km.toFixed(1)} km · +${sube} m · −${Math.round(b.baja - a.baja)} m · ` +
           `${horas(km / 4.5 + sube / 600)} andando<br>${lugar}</div>` };
     });
@@ -816,7 +854,7 @@
   function noches() {
     const dias = Number(valor('dias') || 1);
     if (dias === 1) return '';
-    const equipo = valor('noche') === 'vivac' ? 'saco de montaña, esterilla y funda de vivac' : 'saco o saco sábana y tapones';
+    const equipo = valor('noche') === 'refugio' ? 'saco o saco sábana y tapones' : 'saco de montaña, esterilla y funda de vivac';
     return `<p><b>Son ${dias} días:</b> las cantidades de arriba son por día. Añade ${equipo}, ` +
       'ropa seca, hornillo si vas a cocinar y un plan para reponer agua.</p>';
   }
@@ -838,14 +876,12 @@
             : '<ul>' + lista.map(r => `<li><b>${limpio(r.nombre)}</b>: ${r.tipo}, km ${r.km.toFixed(1)}, a ${r.metros} m` +
               `${r.gestor ? '. Gestiona: ' + limpio(r.gestor) : ''}${r.telefono ? '. Tel. ' + limpio(r.telefono) : ''}</li>`).join('') +
               '</ul><p><small>Confirma que esté abierto y reserva antes de ir.</small></p>') +
-          (dias > 1 && noche === 'vivac' ? '<p><strong>Vivac: no puedo confirmar que sea legal aquí. Pregunta a la Junta de Castilla y León o al ayuntamiento antes de ir. No cuentes con poder montar tienda.</strong></p>' : '');
+          (dias > 1 && noche !== 'refugio' ? '<p><strong>Vivac: no puedo confirmar que sea legal aquí. Las normas cambian según la comunidad y el espacio protegido: pregunta a su consejería de medio ambiente o al ayuntamiento. No cuentes con poder montar tienda.</strong></p>' : '');
       }
       if (!cajasMapa[n]) return;
       const mapa = L.map(cajasMapa[n]);
       mapas.push(mapa);
-      L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
-        maxZoom: 17, attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)'
-      }).addTo(mapa);
+      capas(mapa);
       const puntos = ruta.geometry.coordinates.map(c => [c[1], c[0]]);
       L.polyline(puntos, { color: '#fff', weight: 9 }).addTo(mapa);
       const linea = L.polyline(puntos, { color: '#d5008f', weight: 5 }).addTo(mapa);
@@ -859,6 +895,487 @@
       plan.slice(0, -1).forEach((x, i) => x.punto && marca(x.punto[1], x.punto[0], `Noche ${i + 1}`, true));
       mapa.fitBounds(linea.getBounds(), { padding: [20, 20] });
     });
+  }
+
+  // --- Travesía de varios días: sale y vuelve al mismo sitio ---
+  var modo = 'normal';
+
+  function huecos() {
+    const caja = $('puntosDia');
+    if (!caja?.append) return;
+    const dias = Math.max(2, Number($('dias').value));
+    const antes = {};
+    todos('#puntosDia input').forEach(x => antes[x.id] = x.value);
+    caja.innerHTML = Array.from({ length: dias }, (_, i) => {
+      const n = i + 1;
+      return `<label for="via${n}">Día ${n}: pasar por</label><input id="via${n}" placeholder="Opcional">` +
+        (n < dias ? `<label for="fin${n}">Día ${n}: dormir en</label><input id="fin${n}" placeholder="Opcional">` : '');
+    }).join('');
+    todos('#puntosDia input').forEach(x => { x.value = antes[x.id] || ''; sugerir(x.id); });
+  }
+
+  function elegirModo(nuevo) {
+    modo = nuevo;
+    const t = modo === 'travesia';
+    todos('.modos button').forEach(b => b.classList.toggle('activo', b.dataset.modo === modo));
+    $('bloqueDestino').hidden = t;
+    $('invertir').hidden = t;
+    $('bloqueTravesia').hidden = !t;
+    $('destino').required = !t;
+    $('circular').parentElement.hidden = t;
+    if (t && $('dias').value === '1') $('dias').value = '3';
+    if (t) huecos();
+  }
+
+  function proyectar(p, grados, km) {
+    const r = grados * Math.PI / 180;
+    return { lat: p.lat + km * Math.cos(r) / 111.32,
+             lon: p.lon + km * Math.sin(r) / (111.32 * Math.cos(p.lat * Math.PI / 180)) };
+  }
+
+  async function porPuntos(puntos) {
+    for (const perfilRuta of ['hiking-mountain', 'hiking-beta']) {
+      try {
+        const d = await pedir('https://brouter.de/brouter?lonlats=' +
+          puntos.map(q => `${q.lon},${q.lat}`).join('%7C') +
+          `&profile=${perfilRuta}&alternativeidx=0&format=geojson`);
+        const f = d.features[0];
+        return { distance: Number(f.properties['track-length']), geometry: f.geometry };
+      } catch { /* siguiente perfil */ }
+    }
+    return null;
+  }
+
+  async function lugaresZona(centro, radio) {
+    const z = `(around:${Math.round(radio)},${centro.lat},${centro.lon})`;
+    try {
+      const d = await pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(
+        `[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"]${z};` +
+        `nwr[amenity=shelter][shelter_type!="public_transport"]${z};nwr[amenity=drinking_water]${z};` +
+        `node[natural=spring]${z};node[place~"^(town|village|hamlet)$"]${z};);out center 600;`));
+      return d.elements.map(e => {
+        const t = e.tags || {};
+        const clase = t.place ? 'pueblo' : t.amenity === 'drinking_water' ? 'fuente'
+          : t.natural === 'spring' ? 'manantial' : 'refugio';
+        const grande = t.tourism === 'alpine_hut';
+        return { clase, grande, dormir: grande || t.tourism === 'wilderness_hut',
+          lat: e.lat ?? e.center.lat, lon: e.lon ?? e.center.lon,
+          nombre: t.name || (clase === 'refugio' ? 'Abrigo sin nombre' : clase === 'fuente' ? 'Fuente' : clase),
+          tipo: grande ? 'Refugio gestionado' : t.tourism === 'wilderness_hut' ? 'Refugio libre' : 'Abrigo simple',
+          gestor: t.operator || '', telefono: t.phone || '' };
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  async function lugarDe(id) {
+    const texto = $(id)?.value.trim();
+    if (!texto) return null;
+    return marcas[id] || await buscarLugar(texto);
+  }
+
+  async function disenar(base, dias, kmdia) {
+    const vias = [], fines = [];
+    for (let n = 1; n <= dias; n++) {
+      vias.push(await lugarDe('via' + n));
+      fines.push(n < dias ? await lugarDe('fin' + n) : base);
+    }
+    const rumbo = Number($('rumbo').value);
+    let radio = kmdia * dias / 1.35 / (2 * Math.PI), mejor;
+    const zona = await lugaresZona(proyectar(base, rumbo, radio), Math.min(radio * 2000 + 3000, 30000));
+
+    for (let intento = 0; intento < 4; intento++) {
+      const centro = proyectar(base, rumbo, radio);
+      const enCirculo = f => proyectar(centro, rumbo + 180 + 360 * f, radio);
+      const paradas = fines.map((f, i) => {
+        if (f) return f;
+        const ideal = enCirculo((i + 1) / dias);
+        const cercano = (zona || []).filter(x => x.dormir || x.clase === 'pueblo')
+          .map(x => ({ ...x, d: metrosEntre([x.lon, x.lat], [ideal.lon, ideal.lat]) }))
+          .filter(x => x.d < radio * 400).sort((a, b) => a.d - b.d)[0];
+        return cercano || { ...ideal, nombre: 'Punto propuesto (sin alojamiento conocido)', suelto: true };
+      });
+      const etapasRuta = [];
+      let desde = base;
+      for (let i = 0; i < dias; i++) {
+        const via = vias[i] || (dias < 3 ? enCirculo((i + 0.5) / dias) : null);
+        let ruta = await porPuntos([desde, via, paradas[i]].filter(Boolean));
+        if (!ruta && !vias[i]) ruta = await porPuntos([desde, paradas[i]]);
+        if (!ruta) throw new Error(`No puedo trazar el día ${i + 1}. Cambia sus puntos o el rumbo.`);
+        etapasRuta.push({ ruta, desde, hasta: paradas[i] });
+        desde = paradas[i];
+      }
+      const total = etapasRuta.reduce((t, e) => t + e.ruta.distance, 0) / 1000;
+      const error = Math.abs(total - kmdia * dias) / (kmdia * dias);
+      if (!mejor || error < mejor.error) mejor = { etapas: etapasRuta, total, error, zona };
+      if (error < 0.15 || (vias.every(Boolean) && fines.every(Boolean))) break;
+      radio *= Math.min(1.6, Math.max(0.6, kmdia * dias / total));
+    }
+    return mejor;
+  }
+
+  const sumarDias = (fecha, n) => new Date(Date.parse(fecha) + n * 86400000).toISOString().slice(0, 10);
+
+  async function travesia() {
+    const boton = formulario.querySelector('button[type=submit]');
+    boton.disabled = true;
+    guardadas.length = 0;
+    mapas.forEach(m => m.remove());
+    mapas = [];
+    resumen.textContent = 'Diseñando la travesía… puede tardar un minuto.';
+    try {
+      const base = marcas.salida || await buscarLugar(valor('salida'));
+      const dias = Math.max(2, Number(valor('dias'))), personas = Number(valor('personas'));
+      const kmdia = Number(valor('kmdia')) || 12, maxSube = Number(valor('maxsube')) || 600;
+      const fecha = valor('fecha'), noche = valor('noche');
+      const plano = await disenar(base, dias, kmdia);
+
+      resumen.textContent = 'Mirando el tiempo y el aparcamiento…';
+      const coches = await aparcamientos(base);
+      let cuerpo = '', partes = '', mochilas = '', frio = false, texto = `Travesía desde ${base.nombre}. Somos ${personas}.`;
+      for (const [i, e] of plano.etapas.entries()) {
+        const alt = desniveles(e.ruta.geometry.coordinates);
+        const km = e.ruta.distance / 1000, andando = km / 4 + alt.sube / 600;
+        const total = andando + Math.floor(andando) * 10 / 60;
+        const dia = sumarDias(fecha, i);
+        const t = await tiempo(e.hasta, dia);
+        const minima = t?.daily?.temperature_2m_min[0];
+        const frioDia = alt.alta > 1500 || (minima != null && minima < 5);
+        frio = frio || frioDia;
+        const avisos = [km > kmdia * 1.25 && 'más km de lo previsto', alt.sube > maxSube && 'más subida de la cómoda',
+          total > 7 && 'jornada muy larga'].filter(Boolean);
+        const zona = plano.zona || [];
+        const refugios = cerca(e.ruta, zona.filter(x => x.clase === 'refugio'));
+        const aPie = (clases, metros) => cerca(e.ruta, zona.filter(x => clases.includes(x.clase))
+          .map(x => ({ ...x, grande: true }))).filter(x => x.metros < metros);
+        const agua = aPie(['fuente', 'manantial'], 300), pueblos = aPie(['pueblo'], 1000);
+        const lista = (l, f) => l.length ? '<ul>' + l.slice(0, 8).map(f).join('') + '</ul>' : '<p>Nada registrado.</p>';
+        const fin = i === dias - 1 ? 'Vuelta a ' + base.nombre : e.hasta.nombre;
+        texto += `\nDía ${i + 1} (${dia}): ${km.toFixed(1)} km, +${alt.sube} m, hasta ${fin}.`;
+        const indice = guardadas.push(e.ruta) - 1;
+        cuerpo += tarjeta(`Día ${i + 1} · ${limpio(fin)}`,
+          '<div class="cifras">' + cifra(km.toFixed(1) + ' km', 'Distancia') + cifra(horas(total), 'Con descansos') +
+          cifra(`+${alt.sube} m`, 'Subida') + cifra(`−${alt.baja} m`, 'Bajada') + '</div>' +
+          (avisos.length ? `<p><strong>⚠️ Ojo: ${avisos.join(', ')}.</strong></p>` : '') +
+          (e.hasta.suelto && i < dias - 1 ? (noche === 'refugio' ? '<p><strong>⚠️ No conozco dónde dormir aquí. Elige otro sitio.</strong></p>' : '<p><strong>⚠️ Sin refugio conocido: tocaría vivac, sin confirmar que sea legal.</strong></p>') : '') +
+          '<div class="mapaR"></div>' + perfil(e.ruta) +
+          (plano.zona === null ? '<p>No he podido consultar agua, pueblos ni refugios.</p>' :
+            '<h3>Agua (confirma que sea potable)</h3>' + lista(agua, x => `<li>${limpio(x.nombre)}, km ${x.km.toFixed(1)}</li>`) +
+            '<h3>Pueblos: compra o evacuación</h3>' + lista(pueblos, x => `<li>${limpio(x.nombre)}, km ${x.km.toFixed(1)}</li>`) +
+            '<h3>Refugios</h3>' + lista(refugios, x => `<li>${limpio(x.nombre)}: ${x.tipo}, km ${x.km.toFixed(1)}</li>`)) +
+          `<button type="button" class="suave" data-gpx="${indice}">⬇ GPX del día ${i + 1}</button>`);
+        partes += parte(`Día ${i + 1} (${dia})`, t);
+        mochilas += `<h3>Día ${i + 1}</h3>` + mochila(andando, frioDia, t?.daily?.temperature_2m_max[0] > 22)
+          .split('<h3>Equipo</h3>')[0];
+      }
+      plan = texto;
+      resumen.innerHTML =
+        tarjeta('Tu travesía', `<p><b>${dias} días · ${plano.total.toFixed(1)} km</b> saliendo y volviendo a ${limpio(base.nombre)}.</p>` +
+          (plano.error > 0.25 ? '<p><strong>⚠️ No he podido ajustarme a los km pedidos. Cambia el rumbo o los puntos.</strong></p>' : '') +
+          '<button type="button" class="suave" data-imprimir>🖨️ Imprimir o guardar en PDF</button>') +
+        cuerpo +
+        tarjeta('Parte del tiempo', partes) +
+        tarjeta('Mochila por persona (adulto)', '<p>Para menores, ajustad cantidades y peso con su responsable.</p>' + mochilas +
+          '<h3>Para dormir</h3><p>' + (noche === 'refugio' ? 'Saco o saco sábana' : 'Saco, esterilla y funda de vivac') +
+          ', ropa seca, frontal y botiquín de grupo.</p>') +
+        tarjeta('Dónde dejar el coche', textoCoche(coches, base)) +
+        tarjeta('Seguridad y papeles del grupo', '<ul class="lista">' + [
+          'Comunicación previa a la comunidad autónoma, si se exige', 'Permiso del propietario del terreno o instalación',
+          'Autorizaciones de padres o tutores (si hay menores)', 'Evaluación de riesgos (y seguro si hace falta)',
+          'Plan de seguridad y evacuación', 'Titulaciones de los responsables', 'Fichas médicas y contactos',
+          'Reservas de refugios confirmadas'].map(x => `<li><label><input type="checkbox"><span>${x}</span></label></li>`).join('') +
+          '</ul>' + (noche !== 'refugio' ? '<p><strong>Vivac sin confirmar como legal en estas rutas. Preguntad antes.</strong></p>' : '') +
+          '<p><small>Lista orientativa: los requisitos cambian según la comunidad autónoma.</small></p>' +
+          '<button type="button" class="suave" data-compartir>Compartir el plan</button>');
+
+      irAPaso(3);
+      repartir();
+      todos('.mapaR').forEach((caja, i) => {
+        const e = plano.etapas[i], mapa = L.map(caja);
+        mapas.push(mapa);
+        capas(mapa);
+        const puntos = e.ruta.geometry.coordinates.map(c => [c[1], c[0]]);
+        L.polyline(puntos, { color: '#fff', weight: 9 }).addTo(mapa);
+        const linea = L.polyline(puntos, { color: '#d5008f', weight: 5 }).addTo(mapa);
+        [[puntos[0], 'Inicio'], [puntos[puntos.length - 1], 'Fin']].forEach(([q, n]) =>
+          L.circleMarker(q, { radius: 7, color: '#111', fillColor: '#fff', fillOpacity: 1 })
+            .addTo(mapa).bindTooltip(n, { permanent: true }));
+        mapa.fitBounds(linea.getBounds(), { padding: [20, 20] });
+      });
+      finalizar(`Circular desde ${base.nombre}`);
+    } catch (error) {
+      resumen.textContent = error instanceof TypeError
+        ? 'No hay conexión con un servicio. Revisa internet.' : error.message;
+    } finally {
+      boton.disabled = false;
+    }
+  }
+
+  if ($('bloqueTravesia')) {
+    todos('.modos button').forEach(b => b.onclick = () => elegirModo(b.dataset.modo));
+    $('dias').addEventListener('change', () => { if (modo === 'travesia') huecos(); });
+    formulario.addEventListener('submit', e => {
+      if (modo !== 'travesia') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      travesia();
+    }, true);
+    resumen.addEventListener('click', e => { if (e.target.closest('[data-imprimir]')) window.print(); });
+    elegirModo('normal');
+  }
+
+  // --- Fuentes de mapa (IGN cubre toda España) ---
+  const IGN = (servicio, capa) => `https://www.ign.es/wmts/${servicio}?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0` +
+    `&LAYER=${capa}&STYLE=default&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}&FORMAT=image/jpeg`;
+
+  function capas(mapa) {
+    const topo = L.tileLayer(IGN('mapa-raster', 'MTN'), { maxZoom: 18, attribution: '© Instituto Geográfico Nacional' });
+    const foto = L.tileLayer(IGN('pnoa-ma', 'OI.OrthoimageCoverage'), { maxZoom: 19, attribution: 'PNOA © IGN' });
+    const osm = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+      { maxZoom: 17, attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)' });
+    topo.addTo(mapa);
+    L.control?.layers({ 'Topográfico IGN': topo, 'Satélite IGN': foto, 'OpenTopoMap': osm }).addTo(mapa);
+  }
+
+  // --- Referencias geográficas ---
+  async function referencias(rutas) {
+    const c = rutas.flatMap(r => r.geometry.coordinates);
+    const lats = c.map(x => x[1]), lons = c.map(x => x[0]);
+    const caja = [Math.min(...lats) - 0.01, Math.min(...lons) - 0.01,
+                  Math.max(...lats) + 0.01, Math.max(...lons) + 0.01].join(',');
+    const muestra = [c[0], c[Math.floor(c.length / 2)], c[c.length - 1]];
+    const overpass = q => pedir('https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(q));
+    const [puntos, zonas, wiki] = await Promise.all([
+      overpass(`[out:json][timeout:25];(node[natural~"^(peak|saddle)$"][name](${caja});` +
+        `node[mountain_pass=yes][name](${caja});nwr[natural=water][name](${caja});` +
+        `node[waterway=waterfall](${caja});node[tourism=viewpoint][name](${caja}););out center 400;`).catch(() => null),
+      overpass('[out:json][timeout:25];(' + muestra.map(q => `is_in(${q[1]},${q[0]});`).join('') +
+        ')->.a;(area.a[boundary~"^(protected_area|national_park)$"];area.a[admin_level="4"];);out tags;').catch(() => null),
+      pedir('https://es.wikipedia.org/w/api.php?action=query&list=geosearch&gsradius=10000&gslimit=8&format=json&origin=*' +
+        `&gscoord=${muestra[1][1].toFixed(5)}%7C${muestra[1][0].toFixed(5)}`).catch(() => null)
+    ]);
+    return { puntos, zonas, wiki };
+  }
+
+  async function finalizar(titulo) {
+    const rutas = guardadas.slice();
+    const nuevas = document.createElement('div');
+    const anadir = (html, tab) => {
+      nuevas.innerHTML = html;
+      const t = nuevas.firstElementChild;
+      t.dataset.tab = tab;
+      t.hidden = todos('#pestanas button.activo')[0]?.dataset.ver !== tab;
+      resumen.append(t);
+      return t;
+    };
+    const hueco = anadir(tarjeta('Referencias de la zona', '<p>Buscando cimas, collados y espacios protegidos…</p>'), 'ruta');
+    anadir(tarjeta('Dossier para compartir',
+      '<label for="dNombre">Nombre de la actividad</label><input id="dNombre">' +
+      '<label for="dResp">Responsable o grupo</label><input id="dResp">' +
+      '<label for="dTel">Teléfono de contacto</label><input id="dTel" type="tel">' +
+      '<label for="dNotas">Notas</label><textarea id="dNotas" rows="3"></textarea>' +
+      '<button type="button" id="hacerPdf">Crear documento PDF</button>' +
+      '<button type="button" class="suave" id="hacerWord">Descargar Word editable (texto)</button>' +
+      '<div id="listo"></div>'), 'dossier');
+    $('dNombre').value = titulo;
+    const busqueda = referencias(rutas);
+    $('hacerPdf').disabled = $('hacerWord').disabled = true;
+    const ref = await busqueda;
+    if (!hueco.isConnected) return;
+    const nombres = (ref.zonas?.elements || []).map(e => e.tags);
+    const comunidad = [...new Set(nombres.filter(t => t.admin_level === '4').map(t => t.name))];
+    const protegidos = [...new Set(nombres.filter(t => t.admin_level !== '4').map(t => t.name).filter(Boolean))];
+    const tipos = t => t.natural === 'peak' ? 'Cima' : t.natural === 'saddle' || t.mountain_pass ? 'Collado'
+      : t.natural === 'water' ? 'Agua' : t.waterway ? 'Cascada' : 'Mirador';
+    const puntos = (ref.puntos?.elements || []).map(e => ({ lat: e.lat ?? e.center.lat, lon: e.lon ?? e.center.lon,
+      nombre: e.tags.name || 'Cascada', tipo: tipos(e.tags), ele: e.tags.ele, grande: true }));
+    let html = '';
+    if (comunidad.length) html += `<p><b>Comunidad:</b> ${limpio(comunidad.join(', '))}</p>`;
+    html += ref.zonas === null ? '<p>No he podido comprobar si hay espacios protegidos.</p>'
+      : protegidos.length ? `<p><b>Espacios protegidos detectados:</b> ${limpio(protegidos.join(', '))}. Consulta sus normas.</p>`
+      : '<p>No he detectado espacios protegidos en tres puntos de la ruta. Puede haberlos.</p>';
+    if (ref.puntos === null) html += '<p>El buscador de cimas y collados no responde.</p>';
+    else rutas.forEach((r, i) => {
+      const l = cerca(r, puntos).filter(x => x.metros < 500).slice(0, 12);
+      if (l.length) html += `<h3>Recorrido ${i + 1}</h3><ul>` + l.map(x =>
+        `<li>${x.tipo}: ${limpio(x.nombre)}${x.ele ? ' (' + limpio(x.ele) + ' m)' : ''}, km ${x.km.toFixed(1)}</li>`).join('') + '</ul>';
+    });
+    const wiki = ref.wiki?.query?.geosearch || [];
+    if (wiki.length) html += '<h3>En Wikipedia, cerca</h3><ul>' + wiki.map(w =>
+      `<li><a target="_blank" rel="noopener" href="https://es.wikipedia.org/?curid=${w.pageid}">${limpio(w.title)}</a></li>`).join('') + '</ul>';
+    const m = rutas[0].geometry.coordinates[0];
+    html += '<h3>Comparar en otras webs</h3><ul>' +
+      `<li><a target="_blank" rel="noopener" href="https://hiking.waymarkedtrails.org/#?map=13/${m[1]}/${m[0]}">Senderos señalizados (Waymarked Trails)</a></li>` +
+      `<li><a target="_blank" rel="noopener" href="https://www.google.com/search?q=${encodeURIComponent('wikiloc senderismo ' + titulo)}">Buscar en Wikiloc</a></li></ul>`;
+    hueco.innerHTML = '<h2>Referencias de la zona</h2>' + html;
+    $('hacerPdf').onclick = () => crearPdf(rutas);
+    $('hacerWord').onclick = () => crearWord();
+    $('hacerPdf').disabled = $('hacerWord').disabled = false;
+  }
+
+  // --- Dossier: se arma leyendo las tarjetas en pantalla ---
+  const llano = t => String(t).replace(/💧/g, ' lluvia ').replace(/💨/g, ' viento ').replace(/⚠️?/g, 'AVISO:')
+    .replace(/→/g, '-').replace(/−/g, '-').replace(/\s+/g, ' ').replace(/[^\x20-\x7E\xA0-\xFF]/g, '').trim();
+
+  // Las pestañas ocultas no conservan los saltos de línea: se ponen a mano
+  function textoDe(nodo) {
+    const copia = nodo.cloneNode(true);
+    copia.querySelectorAll('br').forEach(b => b.replaceWith(' · '));
+    return copia.textContent;
+  }
+
+  function bloques() {
+    const salida = [['h1', $('dNombre').value || 'Ruta']];
+    const dato = (n, v) => v && salida.push(['p', `${n}: ${v}`]);
+    dato('Responsable', $('dResp').value); dato('Contacto', $('dTel').value);
+    dato('Fecha', valor('fecha')); dato('Hora de salida', valor('hora'));
+    dato('Personas', valor('personas')); dato('Notas', $('dNotas').value);
+    let mapa = 0;
+    const leer = nodo => [...nodo.children].forEach(x => {
+      if (x.matches('button, svg, input, label')) return;
+      if (x.matches('.mapaR')) return salida.push(['mapa', mapa++]);
+      if (x.matches('h2, h3')) return salida.push([x.tagName.toLowerCase(), x.textContent]);
+      if (x.matches('.cifras')) return salida.push(['p', [...x.children].map(d =>
+        `${d.querySelector('span').textContent}: ${d.querySelector('b').textContent}`).join(' | ')]);
+      if (x.matches('.horas')) return [...x.children].forEach(d => salida.push(['li', [...d.childNodes].map(n => n.textContent).filter(Boolean).join(' ')]));
+      if (x.matches('ul')) return [...x.children].forEach(li => salida.push(['li',
+        (li.querySelector('input') ? (li.querySelector('input').checked ? '[x] ' : '[ ] ') : '') + textoDe(li)]));
+      if (x.matches('p, .etapa, strong, small')) return salida.push(['p', textoDe(x)]);
+      leer(x);
+    });
+    todos('#resumen .tarjeta').filter(t => t.dataset.tab !== 'dossier').forEach(leer);
+    return salida;
+  }
+
+  // Tabla de puntos cada 2 km, útil para quien guíe la marcha
+  function puntosDePaso(ruta) {
+    const c = ruta.geometry.coordinates, filas = [];
+    let km = 0, siguiente = 0;
+    c.forEach((q, i) => {
+      if (i) km += metrosEntre(c[i - 1], q) / 1000;
+      if (km >= siguiente || i === c.length - 1) {
+        filas.push(`km ${km.toFixed(1)} | ${q[1].toFixed(5)}, ${q[0].toFixed(5)} | ${Math.round(q[2] ?? 0)} m`);
+        siguiente += 2;
+      }
+    });
+    return filas;
+  }
+
+  async function mapaImagen(ruta) {
+    const c = ruta.geometry.coordinates, ancho = 1000, alto = 650;
+    const px = ([lon, lat], z) => {
+      const n = 256 * 2 ** z, r = lat * Math.PI / 180;
+      return [(lon + 180) / 360 * n, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n];
+    };
+    let z = 16, xs, ys;
+    for (; z > 5; z--) {
+      const p = c.map(q => px(q, z));
+      xs = p.map(q => q[0]); ys = p.map(q => q[1]);
+      if (Math.max(...xs) - Math.min(...xs) < ancho - 80 && Math.max(...ys) - Math.min(...ys) < alto - 80) break;
+    }
+    const x0 = (Math.min(...xs) + Math.max(...xs) - ancho) / 2, y0 = (Math.min(...ys) + Math.max(...ys) - alto) / 2;
+    const lienzo = document.createElement('canvas');
+    lienzo.width = ancho; lienzo.height = alto;
+    const g = lienzo.getContext('2d');
+    const teselas = [];
+    for (let x = Math.floor(x0 / 256); x <= (x0 + ancho) / 256; x++) {
+      for (let y = Math.floor(y0 / 256); y <= (y0 + alto) / 256; y++) {
+        teselas.push(new Promise((bien, mal) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => { g.drawImage(img, x * 256 - x0, y * 256 - y0); bien(); };
+          img.onerror = mal;
+          setTimeout(mal, 15000);
+          img.src = IGN('mapa-raster', 'MTN').replace('{z}', z).replace('{y}', y).replace('{x}', x);
+        }));
+      }
+    }
+    try { await Promise.all(teselas); } catch { return null; }
+    g.lineJoin = g.lineCap = 'round';
+    for (const [color, grosor] of [['#fff', 9], ['#d5008f', 5]]) {
+      g.strokeStyle = color; g.lineWidth = grosor; g.beginPath();
+      c.forEach((q, i) => { const [x, y] = px(q, z); g[i ? 'lineTo' : 'moveTo'](x - x0, y - y0); });
+      g.stroke();
+    }
+    g.font = 'bold 22px sans-serif';
+    [[c[0], 'Inicio'], [c[c.length - 1], 'Fin']].forEach(([q, n]) => {
+      const [x, y] = px(q, z);
+      g.fillStyle = '#111'; g.beginPath(); g.arc(x - x0, y - y0, 9, 0, 7); g.fill();
+      g.fillText(n, x - x0 + 14, y - y0 + (n === 'Fin' ? 24 : -8));
+    });
+    g.fillStyle = '#fff'; g.fillRect(ancho - 190, alto - 30, 190, 30);
+    g.fillStyle = '#111'; g.font = '18px sans-serif'; g.fillText('© IGN España', ancho - 170, alto - 8);
+    return lienzo.toDataURL('image/jpeg', 0.85);
+  }
+
+  const cargar = src => new Promise((bien, mal) => {
+    const sc = document.createElement('script');
+    sc.src = src; sc.onload = bien; sc.onerror = () => mal(new Error('sin conexión'));
+    document.head.append(sc);
+  });
+
+  async function crearPdf(rutas) {
+    const boton = $('hacerPdf'), listo = $('listo');
+    boton.disabled = true;
+    listo.textContent = 'Preparando el documento…';
+    try {
+      if (!window.jspdf) await cargar('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+      const doc = new window.jspdf.jsPDF();
+      let y = 18, sinMapa = false;
+      const sitio = h => { if (y + h > 283) { doc.addPage(); y = 18; } };
+      const escribir = (texto, tam, negrita) => {
+        doc.setFont('helvetica', negrita ? 'bold' : 'normal'); doc.setFontSize(tam);
+        doc.splitTextToSize(llano(texto), 180).forEach(l => { sitio(tam * 0.45); doc.text(l, 15, y); y += tam * 0.45; });
+      };
+      for (const [tipo, v] of bloques()) {
+        if (tipo === 'mapa') {
+          const img = rutas[v] && await mapaImagen(rutas[v]);
+          if (img) { sitio(119); doc.addImage(img, 'JPEG', 15, y, 180, 117); y += 121; }
+          else { sinMapa = true; escribir('(Mapa no disponible. Usa el archivo GPX.)', 10); }
+        } else if (tipo === 'h1') { escribir(v, 20, true); y += 3; }
+        else if (tipo === 'h2') { y += 4; sitio(30); doc.setTextColor(252, 76, 2); escribir(v, 14, true); doc.setTextColor(30); y += 1; }
+        else if (tipo === 'h3') { y += 2; sitio(14); escribir(v, 11, true); }
+        else escribir(tipo === 'li' ? '- ' + v : v, 10);
+      }
+      rutas.forEach((r, i) => {
+        y += 5; sitio(30); escribir(`Puntos de paso del recorrido ${i + 1}`, 12, true);
+        puntosDePaso(r).forEach(f => escribir(f, 9));
+      });
+      y += 5;
+      escribir('Documento orientativo: confirmar recorrido, meteorología, permisos y refugios antes de salir. ' +
+        'Datos: © OpenStreetMap, BRouter, Open-Meteo.com, IGN España, Wikipedia.', 8);
+      const archivo = new File([doc.output('blob')], 'dossier-ruta.pdf', { type: 'application/pdf' });
+      listo.innerHTML = `<p><b>Documento listo</b>${sinMapa ? ' (algún mapa no se pudo incluir)' : ''}.</p>` +
+        '<button type="button" id="bajar">⬇ Descargar PDF</button><button type="button" class="suave" id="enviar">📤 Compartir</button>';
+      $('bajar').onclick = () => bajar(archivo);
+      $('enviar').onclick = async () => {
+        if (!navigator.canShare?.({ files: [archivo] })) return bajar(archivo);
+        try { await navigator.share({ files: [archivo] }); } catch { /* cancelado */ }
+      };
+    } catch {
+      listo.textContent = 'No he podido crear el PDF. Revisa la conexión e inténtalo otra vez.';
+    } finally {
+      boton.disabled = false;
+    }
+  }
+
+  function bajar(archivo) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(archivo);
+    a.download = archivo.name;
+    a.click();
+  }
+
+  function crearWord() {
+    const puntos = guardadas.flatMap((r, i) => [['h3', `Puntos de paso del recorrido ${i + 1}`],
+      ...puntosDePaso(r).map(f => ['p', f])]);
+    const cuerpo = bloques().concat(puntos).filter(b => b[0] !== 'mapa').map(([t, v]) => {
+      const tag = t === 'li' ? 'p' : t;
+      return `<${tag}>${t === 'li' ? '• ' : ''}${limpio(v)}</${tag}>`;
+    }).join('');
+    bajar(new File(['\ufeff<html><head><meta charset="utf-8"></head><body style="font-family:Arial">' + cuerpo + '</body></html>'],
+      'dossier-ruta.doc', { type: 'application/msword' }));
   }
 </script>
 </body>
