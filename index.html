@@ -192,6 +192,11 @@
   .lote { border-left: 4px solid var(--sol); padding-left: 10px; margin: 8px 0; }
   .lote p { margin: 4px 0; }
   .creditos { text-align: center; font-size: .7rem; opacity: .55; margin: 16px 12px 90px; }
+  .propuesta { display: flex; gap: 12px; align-items: center; margin: 10px 0; }
+  .propuesta svg { width: 90px; height: 90px; flex: none; fill: none; stroke: var(--verde); stroke-width: 3; }
+  .propuesta > div { flex: 1; }
+  .propuesta p { margin: 2px 0 6px; }
+  .semana { list-style: none; padding: 0; }
 </style>
 </head>
 <body>
@@ -676,14 +681,17 @@
     boton.disabled = true;
     guardadas.length = 0;
     resumen.textContent = 'Calculando…';
+    // Ruta propuesta por «Sorpréndeme»: se olvida al pulsar «Calcular ruta» a mano
+    if (evento.submitter) window.rutaElegida = null;
+    const sorpresa = window.rutaElegida?.inicio.nombre === salida ? window.rutaElegida.ruta : null;
 
     try {
       const inicio = marcas.salida || await buscarLugar(salida);
-      const fin = marcas.destino || await buscarLugar(destino);
-      if (metrosEntre([inicio.lon, inicio.lat], [fin.lon, fin.lat]) < 300) {
+      const fin = sorpresa ? inicio : marcas.destino || await buscarLugar(destino);
+      if (!sorpresa && metrosEntre([inicio.lon, inicio.lat], [fin.lon, fin.lat]) < 300) {
         throw new Error('Sales y llegas al mismo sitio. Vuelve al paso 1 y elige «Circular por varios días».');
       }
-      const encontradas = [await senderos(inicio, fin, 0), await senderos(inicio, fin, 1)]
+      const encontradas = sorpresa ? [sorpresa] : [await senderos(inicio, fin, 0), await senderos(inicio, fin, 1)]
         .filter(Boolean);
       if (!encontradas.length) {
         throw new Error('No he podido trazar la ruta. Marca los puntos sobre un camino.');
@@ -701,7 +709,7 @@
       }
 
       let bucle = null;
-      if (document.getElementById('circular').checked) {
+      if (!sorpresa && document.getElementById('circular').checked) {
         bucle = await circular(inicio, fin, datos.routes[0]);
         if (bucle) {
           const alt = desniveles(bucle.geometry.coordinates);
@@ -749,7 +757,7 @@
         tarjeta('Parte del tiempo', parte('Salida', t1) + parte('Destino', t2) +
           '<p><small>💧 probabilidad de lluvia · 💨 rachas en km/h</small></p>' +
           (frio ? '<p><strong>Posible frío o nieve: consulta AEMET y valora crampones.</strong></p>' : '')) +
-        tarjeta(`Mochila por persona (${bucle ? 'circular' : 'solo ida'}, sois ${personas})`,
+        tarjeta(`Mochila por persona (${bucle || sorpresa ? 'circular' : 'solo ida'}, sois ${personas})`,
           mochila(porDia, frio, calor, base.distance / 1000 / Number(valor('dias') || 1),
             altBase.sube / Number(valor('dias') || 1), Number(valor('dias') || 1), personas) + noches() + extraMonitor()) +
         tarjeta('Dónde dejar el coche', textoCoche(coches, inicio)) + extras +
@@ -1607,5 +1615,6 @@
 </script>
 <script src="extras.js"></script>
 <script src="mejoras.js"></script>
+<script src="nuevas.js"></script>
 </body>
 </html>

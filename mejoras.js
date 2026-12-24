@@ -93,7 +93,7 @@
       texto.innerHTML = '<p><strong>No he podido comprobar la nieve ni el hielo.</strong> Míralo en AEMET antes de salir.</p>';
       return;
     }
-    if (!caja.isConnected) return;
+    if (!caja.isConnected) return w;
     const avisos = [];
     if (w.mucha) avisos.push('Nieve abundante: ruta de invierno, con riesgo de aludes en laderas. Sin formación, mejor cambiar de plan.');
     else if (w.nieve) avisos.push(`La ruta llega a ${w.altura} m y puede haber nieve${w.cota !== null ? ` (cota ${w.cota} m)` : ''}.`);
@@ -111,6 +111,7 @@
         () => ver('tiempo'), 'alerta');
       primera.append(b);
     }
+    return w;
   }
 
   // ---------- Senderos oficiales (IGN / FEDME) ----------
@@ -410,7 +411,8 @@
     const listo = anterior(titulo);
     reparto();
     // Si uno falla, los demás siguen
-    const tareas = [avisosInvierno(rutas), aemet(rutas), senderosOficiales(rutas), abandonos(rutas)];
+    window.avisoNieve = avisosInvierno(rutas);
+    const tareas = [window.avisoNieve, aemet(rutas), senderosOficiales(rutas), abandonos(rutas)];
     await Promise.allSettled([listo, ...tareas]);
   };
   panel();
