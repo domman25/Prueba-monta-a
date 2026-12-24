@@ -183,6 +183,14 @@
   }
   .mapa, .mapaR, #mapaRuta { isolation: isolate; }
   #resumen > .tarjeta:first-child button.suave { padding: 9px; font-size: 0.95rem; margin-top: 8px; }
+  .tarjeta button.alerta, #resumen > .tarjeta:first-child button.alerta { background: var(--sol); color: #1d1a05; border: 0; }
+  .plan { overflow-y: auto; display: block; padding: 12px; padding-top: calc(12px + env(safe-area-inset-top)); }
+  .plan > button { margin: 0 0 10px; }
+  .hojas { display: grid; gap: 12px; max-width: 700px; margin: 0 auto; }
+  .hojas .lista label { pointer-events: none; }
+  .claves-propias a { display: block; margin-top: 4px; }
+  .lote { border-left: 4px solid var(--sol); padding-left: 10px; margin: 8px 0; }
+  .lote p { margin: 4px 0; }
 </style>
 </head>
 <body>
@@ -296,9 +304,25 @@
   const boton = formulario.querySelector('button[type=submit]');
 
   // Busca un lugar en Photon (datos de OpenStreetMap)
+  // Buscador de Mapbox, solo si en este móvil se ha puesto un token
+  async function mapbox(texto, limite) {
+    try {
+      const token = localStorage.getItem('claveMapbox');
+      if (!token) return null;
+      const d = await pedir('https://api.mapbox.com/search/searchbox/v1/forward?country=es&language=es' +
+        `&limit=${limite}&q=${encodeURIComponent(texto)}&access_token=${encodeURIComponent(token)}`);
+      return d.features.map(f => ({ lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1],
+        nombre: [f.properties.name, f.properties.place_formatted].filter(Boolean).join(', ') }));
+    } catch {
+      return null;
+    }
+  }
+
   async function buscarLugar(texto) {
     const c = coordenadas(texto);
     if (c) return c;
+    const conClave = await mapbox(texto, 1);
+    if (conClave?.length) return conClave[0];
     const respuesta = await fetch(
       'https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(texto));
     if (!respuesta.ok) throw new Error('El buscador no responde.');
@@ -1304,7 +1328,10 @@
     const osm = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
       { crossOrigin: true, maxZoom: 17, attribution: '© OpenStreetMap, © OpenTopoMap (CC-BY-SA)' });
     topo.addTo(mapa);
-    L.control?.layers({ 'Topográfico IGN': topo, 'Satélite IGN': foto, 'OpenTopoMap': osm }).addTo(mapa);
+    const marcados = L.tileLayer('https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',
+      { crossOrigin: true, maxZoom: 18, attribution: '© waymarkedtrails.org' });
+    L.control?.layers({ 'Topográfico IGN': topo, 'Satélite IGN': foto, 'OpenTopoMap': osm },
+      { 'Senderos señalizados': marcados }).addTo(mapa);
   }
 
   // --- Referencias geográficas ---
@@ -1576,5 +1603,6 @@
   }
 </script>
 <script src="extras.js"></script>
+<script src="mejoras.js"></script>
 </body>
 </html>

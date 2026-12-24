@@ -1,7 +1,7 @@
 // Guarda la app y los mapas vistos para usarlos sin cobertura
-const APP = 'rutas-app-2', MAPAS = 'rutas-mapas-1';
+const APP = 'rutas-app-3', MAPAS = 'rutas-mapas-1';
 const LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
-const BASE = ['./', 'index.html', 'extras.js',
+const BASE = ['./', 'index.html', 'extras.js', 'mejoras.js',
   'fuentes/barlow-latin-400.woff2', 'fuentes/barlow-latin-600.woff2', 'fuentes/barlow-latin-700.woff2',
   'fuentes/barlow-condensed-600.woff2', 'fuentes/barlow-condensed-700.woff2', LEAFLET + 'leaflet.min.js', LEAFLET + 'leaflet.min.css'];
 
@@ -20,7 +20,7 @@ self.addEventListener('fetch', e => {
       return r;
     }).catch(() => caches.match(e.request, { ignoreSearch: true })));
   } else if (url.hostname === 'cdnjs.cloudflare.com' ||
-             url.hostname.endsWith('opentopomap.org') || url.pathname.startsWith('/wmts/')) {
+             url.hostname.endsWith('opentopomap.org') || url.hostname === 'tile.waymarkedtrails.org' || url.pathname.startsWith('/wmts/')) {
     const nombre = url.hostname === 'cdnjs.cloudflare.com' ? APP : MAPAS;
     e.respondWith(caches.match(e.request).then(guardado => guardado || fetch(e.request).then(r => {
       if (r.ok) {

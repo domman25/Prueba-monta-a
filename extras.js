@@ -254,7 +254,8 @@
     lista.forEach((g, n) => {
       const d = crear('details');
       d.append(crear('summary', g.titulo));
-      d.append(boton('Abrir el plan', () => restaurar(g.estado)));
+      if (g.hojas?.length) d.append(boton('📄 Ver el plan sin cobertura', () => window.planSinCobertura.verPlan(g), ''));
+      d.append(boton('Cambiar datos y recalcular', () => restaurar(g.estado)));
       g.rutas.forEach((r, i) => d.append(boton(`🧭 Seguir recorrido ${i + 1} (sin recalcular)`,
         () => seguir({ geometry: { coordinates: r } }, g.titulo))));
       d.append(boton('Borrar de la lista', () => {
@@ -327,9 +328,17 @@
     const guardar = boton('⭐ Guardar este plan', () => {
       const lista = leer();
       lista.unshift({ titulo: `${titulo} (${new Date().toLocaleDateString('es-ES')})`, estado: estado(),
+        fecha: new Date().toLocaleString('es-ES'), hojas: window.planSinCobertura?.hojas() || [],
         rutas: guardadas.map(r => r.geometry.coordinates.map(q =>
           [+q[0].toFixed(5), +q[1].toFixed(5), Math.round(q[2] ?? 0)])) });
-      guardar.textContent = escribir(lista.slice(0, 8)) ? '⭐ Guardado en este móvil' : 'No hay espacio para guardar';
+      const bien = escribir(lista.slice(0, 8));
+      guardar.textContent = bien ? '⭐ Guardado en este móvil' : 'No hay espacio para guardar';
+      // Con el plan se guarda también el mapa del camino
+      if (bien) {
+        const nota = crear('small');
+        guardar.after(nota);
+        guardarTeselas(guardadas.flatMap(r => r.geometry.coordinates), nota);
+      }
       pintarGuardadas();
     });
     const sitio = todos('#resumen .tarjeta').find(x => x.querySelector('h2')?.textContent === 'Tu horario') || primera;
