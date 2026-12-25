@@ -1,0 +1,38 @@
+name: Lugares de España
+on:
+  schedule:
+    - cron: '43 3 * * 1'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/lugares.yml', '.github/lugares.py']
+permissions:
+  contents: write
+concurrency: lugares
+jobs:
+  lugares:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar osmium
+        run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+      - name: Descargar OpenStreetMap y filtrar
+        run: |
+          for zona in europe/spain africa/canary-islands; do
+            n=$(basename "$zona")
+            curl -fsSL --retry 3 -o "$n.osm.pbf" "https://download.geofabrik.de/$zona-latest.osm.pbf"
+            osmium tags-filter "$n.osm.pbf" nwr/tourism=alpine_hut,wilderness_hut,camp_site \
+              nwr/amenity=shelter,drinking_water n/natural=spring n/place=town,village,hamlet -o "$n.filtrado.osm.pbf"
+            osmium export "$n.filtrado.osm.pbf" -f geojsonseq --geometry-types=point,polygon -o "$n.geojsonseq"
+            rm "$n.osm.pbf"
+          done
+          python3 .github/lugares.py spain.geojsonseq canary-islands.geojsonseq salida/lugares
+      - name: Publicar en la rama lugares
+        run: |
+          cd salida
+          git init -q -b lugares
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lugares
+          git commit -qm "Lugares de España (© colaboradores de OpenStreetMap)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" lugares
