@@ -173,14 +173,17 @@
     const texto = crear('div');
     texto.innerHTML = '<p>Buscando pueblos y carreteras cerca del camino…</p>';
     t.append(texto);
-    let d;
+    let d, sinCarreteras = false;
     try {
       d = await overpass(`[out:json][timeout:25];(node[place~"^(town|village|hamlet)$"][name](${caja});` +
         `way[highway~"^(primary|secondary|tertiary)$"](${caja}););out geom 300;`);
     } catch {
-      // Si el servidor principal está saturado, se buscan solo pueblos con Photon
-      const sitiosPhoton = [];
-      for (const i of [c.length >> 2, c.length >> 1, (c.length * 3) >> 2]) {
+      sinCarreteras = true;
+      // Si el servidor principal está saturado, se usan los pueblos guardados y, si no, Photon
+      const guardados = await lugaresGuardados(...caja.split(',').map(Number));
+      const sitiosPhoton = (guardados || []).filter(e => esPueblo(e.tags) && e.tags.name)
+        .map(e => ({ lon: e.lon, lat: e.lat, nombre: e.tags.name }));
+      for (const i of sitiosPhoton.length ? [] : [c.length >> 2, c.length >> 1, (c.length * 3) >> 2]) {
         for (const tipo of ['village', 'town']) {
           try {
             (await cercanos({ lon: c[i][0], lat: c[i][1] }, 'place:' + tipo, 3))
@@ -223,6 +226,7 @@
       bloque.innerHTML = (rutas.length > 1 ? `<h3>Recorrido ${n + 1}</h3>` : '') +
         (elegidos.length ? '<ul>' + elegidos.map(s => `<li>Km ${s.km.toFixed(1)}: ${limpio(s.nombre)}, ${s.metros < 50 ? 'en el propio camino' : `a ${Math.round(s.metros / 50) * 50} m`}. ` +
           `<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}">Ver en el mapa</a></li>`).join('') + '</ul>'
+          : sinCarreteras ? '<p>No veo pueblos a mitad de camino y ahora no puedo mirar las carreteras. Vuelve a calcular en un minuto.</p>'
           : '<p>No hay pueblo ni carretera a mano: en caso de problema, toca volver por donde has venido.</p>');
       plegado.append(bloque);
     });

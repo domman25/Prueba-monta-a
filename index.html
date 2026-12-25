@@ -1023,16 +1023,47 @@
 
   // Solo cuentan los refugios con nombre; del resto se avisa sin detallarlos
   var sinNombre = false;
+  // Pueblos, refugios, campings y fuentes de España ya descargados (rama «lugares», se renueva cada semana).
+  // Devuelve null si no se pueden leer o la zona no está, y entonces se pregunta a Overpass
+  const LUGARES = 'https://raw.githubusercontent.com/domman25/Prueba-monta-a/lugares/lugares/';
+  const trozos = new Map();
+  function trozo(nombre) {
+    if (!trozos.has(nombre)) {
+      const p = pedir(LUGARES + nombre + '.json', 8000);
+      p.catch(() => trozos.delete(nombre));  // un fallo no se recuerda
+      trozos.set(nombre, p);
+    }
+    return trozos.get(nombre);
+  }
+  async function lugaresGuardados(sur, oeste, norte, este) {
+    try {
+      const indice = await trozo('indice');
+      const nombres = [];
+      for (let la = Math.floor(sur); la <= Math.floor(norte); la++)
+        for (let lo = Math.floor(oeste); lo <= Math.floor(este); lo++)
+          if (indice.trozos.includes(`${la}_${lo}`)) nombres.push(`${la}_${lo}`);
+      if (!nombres.length) return null;
+      const partes = await Promise.all(nombres.map(trozo));
+      return partes.flat().filter(e => e.lat >= sur && e.lat <= norte && e.lon >= oeste && e.lon <= este);
+    } catch {
+      return null;
+    }
+  }
+  const esPueblo = t => /^(town|village|hamlet)$/.test(t.place);
+  const esTecho = t => /^(alpine_hut|wilderness_hut)$/.test(t.tourism) || (t.amenity === 'shelter' && t.shelter_type !== 'public_transport');
+
   const esRefugio = t => Boolean(t.name) && /^(alpine_hut|wilderness_hut)$/.test(t.tourism);
   const avisoRefugios = '<p>Es posible que haya más refugios o cobertizos por la zona que no están nombrados.</p>';
 
   async function buscarRefugios(rutas) {
     const c = rutas.flatMap(r => r.geometry.coordinates);
     const lats = c.map(x => x[1]), lons = c.map(x => x[0]);
-    const caja = [Math.min(...lats) - 0.03, Math.min(...lons) - 0.03,
-                  Math.max(...lats) + 0.03, Math.max(...lons) + 0.03].join(',');
+    const limites = [Math.min(...lats) - 0.03, Math.min(...lons) - 0.03,
+                     Math.max(...lats) + 0.03, Math.max(...lons) + 0.03];
+    const caja = limites.join(',');
     try {
-      const d = await overpass(`[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"](${caja});` +
+      const guardados = await lugaresGuardados(...limites);
+      const d = guardados ? { elements: guardados.filter(e => esTecho(e.tags)) } : await overpass(`[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"](${caja});` +
         `nwr[amenity=shelter][shelter_type!="public_transport"](${caja}););out center 200;`);
       sinNombre = d.elements.some(e => !esRefugio(e.tags || {}));
       return d.elements.filter(e => esRefugio(e.tags || {})).map(e => {
@@ -1203,7 +1234,11 @@
   async function lugaresZona(centro, radio) {
     const z = `(around:${Math.round(radio)},${centro.lat},${centro.lon})`;
     try {
-      const d = await overpass(`[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"]${z};` +
+      const dLat = radio / 111000, dLon = dLat / Math.cos(centro.lat * Math.PI / 180);
+      const guardados = await lugaresGuardados(centro.lat - dLat, centro.lon - dLon, centro.lat + dLat, centro.lon + dLon);
+      const enZona = guardados?.filter(e => (esPueblo(e.tags) || esTecho(e.tags) || e.tags.tourism === 'camp_site') &&
+        metrosEntre([e.lon, e.lat], [centro.lon, centro.lat]) <= radio);
+      const d = enZona ? { elements: enZona } : await overpass(`[out:json][timeout:25];(nwr[tourism~"^(alpine_hut|wilderness_hut)$"]${z};` +
         `nwr[amenity=shelter][shelter_type!="public_transport"]${z};nwr[tourism=camp_site]${z};` +
         `node[place~"^(town|village|hamlet)$"]${z};);out center 600;`);
       const camping = t => t?.tourism === 'camp_site';
