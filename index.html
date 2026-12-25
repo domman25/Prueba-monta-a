@@ -1763,7 +1763,7 @@
         puntosDePaso(r).forEach(f => escribir(f, 9));
       });
       y += 5;
-      escribir('Datos: © OpenStreetMap, BRouter, Open-Meteo.com, IGN, FEDME, AEMET.', 8);
+      escribir('Datos: © OpenStreetMap, BRouter, Open-Meteo.com, IGN, FEDME, AEMET, Refuges.info (CC BY-SA).', 8);
       const archivo = new File([doc.output('blob')], 'dossier-ruta.pdf', { type: 'application/pdf' });
       listo.innerHTML = `<p><b>Documento listo</b>${sinMapa ? ' (algún mapa no se pudo incluir)' : ''}.</p>` +
         '<button type="button" id="bajar">⬇ Descargar PDF</button><button type="button" class="suave" id="enviar">📤 Compartir</button>';
@@ -1806,5 +1806,6 @@
 <script src="mas.js"></script>
 <script src="grupo.js"></script>
 <script src="cuenta.js"></script>
+<script src="fuentes.js"></script>
 </body>
 </html>

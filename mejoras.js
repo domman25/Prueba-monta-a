@@ -352,5 +352,11 @@
   // Ya no se usan claves en el móvil: se borran las que se guardaron
   try { ['claveAemet', 'claveMapbox'].forEach(k => localStorage.removeItem(k)); } catch { /* sin almacenamiento */ }
   // Las licencias de los datos obligan a citarlos: una sola línea al final
-  document.body.append(crear('p', 'Datos: © OpenStreetMap · BRouter · Open-Meteo · IGN · FEDME · AEMET', 'creditos'));
+  const creditos = crear('p', 'Datos: © OpenStreetMap · BRouter · Open-Meteo · IGN · FEDME · AEMET · ', 'creditos');
+  const fuente = crear('a', 'Refuges.info (CC BY-SA)');
+  fuente.href = 'https://www.refuges.info';
+  fuente.target = '_blank';
+  fuente.rel = 'noopener';
+  creditos.append(fuente);
+  document.body.append(creditos);
 })();
