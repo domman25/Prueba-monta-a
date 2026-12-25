@@ -254,7 +254,7 @@
   }
 
   // ---------- Guardar y compartir planes ----------
-  const CAMPOS = ['salida', 'destino', 'personas', 'peso', 'hora', 'dias', 'noche', 'ritmo', 'kmdia', 'maxsube', 'rumbo'];
+  const CAMPOS = ['salida', 'destino', 'personas', 'peso', 'hora', 'dias', 'noche', 'ritmo', 'kmtotal', 'maxsube', 'rumbo'];
 
   function estado() {
     const valores = {};
