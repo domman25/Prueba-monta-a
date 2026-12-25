@@ -1,4 +1,4 @@
-// Fuentes oficiales y abiertas: parte de montaña y aludes (AEMET), parques (IGN) y refugios (Refuges.info)
+// Fuentes oficiales y abiertas: montaña y aludes (AEMET), parques (IGN), incendios (NASA) y refugios (Refuges.info)
 (() => {
   const crear = (etiqueta, texto, clase) => {
     const x = document.createElement(etiqueta);
@@ -119,6 +119,47 @@
     }
   }
 
+  // ---------- NASA FIRMS: focos de calor vistos por satélite ----------
+  const FUEGOS = 'https://raw.githubusercontent.com/domman25/Prueba-monta-a/datos/incendios.json';
+  const RADIO = 10000;
+
+  async function incendios(caja, rutas, fecha) {
+    let d;
+    try { d = await pedir(FUEGOS, 10000); } catch { /* se avisa abajo */ }
+    if (!d || Date.now() - Date.parse(d.actualizado) > 12 * 3600e3) {
+      caja.textContent = 'Ahora no tengo datos de incendios. Si es época de riesgo, consulta el 112 de la comunidad.';
+      return;
+    }
+    const c = rutas.flatMap(r => r.geometry.coordinates);
+    const paso = Math.max(1, Math.floor(c.length / 400));
+    const muestra = c.filter((_, i) => i % paso === 0 || i === c.length - 1);
+    const cerca = d.focos.map(([lat, lon, hora]) => ({ lat, lon, hora,
+      m: muestra.reduce((min, q) => Math.min(min, metrosEntre(q, [lon, lat])), Infinity) }))
+      .filter(f => f.m <= RADIO).sort((a, b) => a.m - b.m);
+    caja.textContent = '';
+    if (cerca.length) {
+      const f = cerca[0];
+      const cuando = new Date(f.hora).toLocaleString('es-ES', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+      const aviso = crear('p'), mapa = crear('a', 'Verlo en el mapa de la NASA');
+      aviso.append(crear('strong', `🔥 Hay ${cerca.length} ${cerca.length === 1 ? 'foco' : 'focos'} de calor a menos de 10 km. ` +
+        `El más cercano, a ${(f.m / 1000).toFixed(1)} km (${cuando}).`));
+      mapa.href = `https://firms.modaps.eosdis.nasa.gov/map/#d:24hrs;@${f.lon},${f.lat},12z`;
+      mapa.target = '_blank';
+      mapa.rel = 'noopener';
+      caja.append(aviso, crear('p', 'Puede ser un incendio, una quema o una industria. Compruébalo antes de salir y, si ves humo, llama al 112.'), mapa);
+      const primera = todos('#resumen .tarjeta')[0];
+      if (primera) {
+        const b = crear('button', '🔥 Focos de calor cerca: ver aviso', 'alerta');
+        b.type = 'button';
+        b.onclick = () => ver('ruta');
+        primera.append(b);
+      }
+    } else caja.append(crear('p', 'El satélite no ha visto focos a menos de 10 km en las últimas 48 horas. Puede no ver fuegos pequeños o tapados por nubes.'));
+    if (fecha && Date.parse(fecha) - Date.now() > 2 * 86400000)
+      caja.append(crear('p', 'Es la situación de ahora: vuelve a mirarlo el día antes.'));
+    caja.append(crear('small', 'NASA FIRMS'));
+  }
+
   function anadirTarjeta(titulo, pestana) {
     const t = crear('section', '', 'tarjeta'), caja = crear('div', 'Consultando…');
     t.dataset.tab = pestana;
@@ -141,6 +182,7 @@
       if (macizos.length && fecha)
         parte(anadirTarjeta('Parte de montaña (AEMET)', 'tiempo'), macizos, fecha, Number(valor('dias')) || 1);
       parques(anadirTarjeta('Parques protegidos', 'ruta'), rutas, travesia);
+      incendios(anadirTarjeta('Incendios activos', 'ruta'), rutas, fecha);
     }
     await listo;
   };
