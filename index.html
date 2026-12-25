@@ -240,6 +240,28 @@
   .sosBotones button { margin: 0; }
   .sosBotones .llamar { display: block; padding: 14px; border-radius: 14px; background: var(--rojo); color: #fff; font-weight: 700; text-decoration: none; }
   @media print { .botonSos { display: none; } }
+  /* Diario, material y ficha */
+  .diario, .material { margin-top: 8px; }
+  .diario li button { width: auto; min-height: 0; margin: 0 0 0 6px; padding: 2px 10px; font-size: .8rem; }
+  .falta { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+  .falta span { flex: 1; }
+  .falta button { width: auto; margin: 0; padding: 6px 12px; }
+  .acciones-plan button { flex: 1 1 28%; }
+  .ficha { position: fixed; inset: 0; z-index: 3600; overflow-y: auto; background: #fff; color: #111; padding: calc(12px + env(safe-area-inset-top)) 16px 30px; }
+  .ficha .mandos { display: flex; gap: 8px; max-width: 700px; margin: 0 auto 10px; }
+  .ficha .mandos button { margin: 0; }
+  .ficha .hoja { max-width: 700px; margin: 0 auto; font-size: .85rem; line-height: 1.35; }
+  .ficha h2, .ficha h3 { color: #111; margin: 8px 0 4px; }
+  .ficha p, .ficha ul { margin: 3px 0; }
+  .ficha svg { width: 170px; height: 170px; display: block; fill: none; stroke: #111; stroke-width: 1.5; }
+  .ficha svg circle { fill: #d7372f; stroke: none; }
+  .ficha table { border-collapse: collapse; width: 100%; }
+  .ficha td { border-bottom: 1px solid #ccc; padding: 2px 6px 2px 0; }
+  @media print {
+    body.imprimiendo-ficha > :not(.ficha) { display: none !important; }
+    body.imprimiendo-ficha .ficha { position: static; overflow: visible; padding: 0; }
+    .ficha .mandos { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -1659,5 +1681,6 @@
 <script src="final.js"></script>
 <script src="orden.js"></script>
 <script src="monte.js"></script>
+<script src="mas.js"></script>
 </body>
 </html>

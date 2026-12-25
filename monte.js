@@ -116,13 +116,19 @@
       estado.textContent = '';
       pintar();
     });
+    const alDiario = boton('✓ Guardar en el diario', () => {
+      if (!grabacion?.puntos.length) return;
+      const fecha = new Date(grabacion.puntos[0].t).toLocaleDateString('sv-SE');
+      alDiario.textContent = window.diario?.anadir({ fecha, nombre: 'Ruta grabada', km: distancia() / 1000, sube: subida() })
+        ? '✓ En el diario' : 'No se ha podido';
+    });
     function pintar() {
       grabar.textContent = grabando ? '⏸ Pausar grabación' : grabacion?.puntos.length ? '⏺ Seguir grabando' : '⏺ Grabar';
-      gpx.hidden = borrar.hidden = !grabacion?.puntos.length;
+      gpx.hidden = borrar.hidden = alDiario.hidden = !grabacion?.puntos.length;
       if (grabacion) estado.textContent = resumenGrabacion();
     }
     pintar();
-    caja.append(estado, grabar, gpx, borrar);
+    caja.append(estado, grabar, gpx, alDiario, borrar);
     return pintar;
   }
 
