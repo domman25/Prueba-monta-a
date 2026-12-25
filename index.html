@@ -1024,7 +1024,7 @@
   // Solo cuentan los refugios con nombre; del resto se avisa sin detallarlos
   var sinNombre = false;
   const esRefugio = t => Boolean(t.name) && /^(alpine_hut|wilderness_hut)$/.test(t.tourism);
-  const avisoRefugios = '<p>Es posible que haya más refugios o abrigos por la zona que no están nombrados.</p>';
+  const avisoRefugios = '<p>Es posible que haya más refugios o cobertizos por la zona que no están nombrados.</p>';
 
   async function buscarRefugios(rutas) {
     const c = rutas.flatMap(r => r.geometry.coordinates);
@@ -1040,8 +1040,8 @@
         const grande = t.tourism === 'alpine_hut';
         return { lat: e.lat ?? e.center.lat, lon: e.lon ?? e.center.lon,
           grande, dormir: grande || t.tourism === 'wilderness_hut',
-          nombre: t.name || (grande ? 'Refugio guardado' : 'Abrigo sin nombre'),
-          tipo: grande ? 'Refugio gestionado' : t.tourism === 'wilderness_hut' ? 'Refugio libre' : 'Abrigo simple',
+          nombre: t.name || (grande ? 'Refugio guardado' : 'Refugio básico sin nombre'),
+          tipo: grande ? 'Refugio gestionado' : t.tourism === 'wilderness_hut' ? 'Refugio libre' : 'Refugio básico (techado, sin servicios)',
           gestor: t.operator || '', telefono: t.phone || t['contact:phone'] || '' };
       });
     } catch {
@@ -1214,8 +1214,8 @@
         const grande = t.tourism === 'alpine_hut';
         return { clase, grande, dormir: grande || t.tourism === 'wilderness_hut' || camping(t),
           lat: e.lat ?? e.center.lat, lon: e.lon ?? e.center.lon,
-          nombre: t.name || (clase === 'refugio' ? 'Abrigo sin nombre' : clase === 'camping' ? 'Zona de acampada' : clase === 'fuente' ? 'Fuente' : clase),
-          tipo: grande ? 'Refugio gestionado' : t.tourism === 'wilderness_hut' ? 'Refugio libre' : 'Abrigo simple',
+          nombre: t.name || (clase === 'refugio' ? 'Refugio básico sin nombre' : clase === 'camping' ? 'Zona de acampada' : clase === 'fuente' ? 'Fuente' : clase),
+          tipo: grande ? 'Refugio gestionado' : t.tourism === 'wilderness_hut' ? 'Refugio libre' : 'Refugio básico (techado, sin servicios)',
           gestor: t.operator || '', telefono: t.phone || '' };
       });
     } catch {
@@ -1230,7 +1230,7 @@
   }
 
   // Divide el recorrido en días parecidos que acaben donde se pueda dormir: pueblo, refugio, camping
-  // o, si vale vivac, un abrigo. Las noches que ha elegido el usuario no se mueven
+  // o, si vale vivac, un refugio básico. Las noches que ha elegido el usuario no se mueven
   async function emparejar(etapasRuta, fines, zona, noche) {
     const salida = [];
     let primero = 0;
