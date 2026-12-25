@@ -191,7 +191,7 @@
     for (const perfil of ['hiking-mountain', 'hiking-beta']) {
       try {
         const d = await pedir('https://brouter.de/brouter?lonlats=' + puntos.map(p => p.map(v => v.toFixed(6)).join(',')).join('%7C') +
-          `&profile=${perfil}&alternativeidx=0&format=geojson`);
+          `&profile=${perfil}&alternativeidx=0&format=geojson`, 12000);
         const f = d.features[0];
         const c = sinColas(f.geometry.coordinates);
         if (c.length < 10) return null;

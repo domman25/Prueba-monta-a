@@ -1,7 +1,7 @@
 // Guarda la app y los mapas vistos para usarlos sin cobertura
-const APP = 'rutas-app-5', MAPAS = 'rutas-mapas-1';
+const APP = 'rutas-app-6', MAPAS = 'rutas-mapas-1';
 const LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
-const BASE = ['./', 'index.html', 'extras.js', 'mejoras.js', 'nuevas.js', 'final.js',
+const BASE = ['./', 'index.html', 'extras.js', 'mejoras.js', 'nuevas.js', 'final.js', 'orden.js',
   'fuentes/barlow-latin-400.woff2', 'fuentes/barlow-latin-600.woff2', 'fuentes/barlow-latin-700.woff2',
   'fuentes/barlow-condensed-600.woff2', 'fuentes/barlow-condensed-700.woff2', LEAFLET + 'leaflet.min.js', LEAFLET + 'leaflet.min.css'];
 
@@ -14,11 +14,14 @@ self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
   if (url.origin === location.origin) {
-    // Primero internet, para ver siempre la última versión
-    e.respondWith(fetch(e.request).then(r => {
+    // Primero internet, para ver siempre la última versión. Con mala señal, a los 4 s la copia guardada
+    const red = fetch(e.request).then(r => {
       if (r.ok) { const copia = r.clone(); caches.open(APP).then(c => c.put(e.request, copia)); }
       return r;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+    });
+    const copia = () => caches.match(e.request, { ignoreSearch: true });
+    const lenta = new Promise(r => setTimeout(r, 4000)).then(copia).then(g => g || red);
+    e.respondWith(Promise.race([red, lenta]).catch(copia));
   } else if (url.hostname === 'cdnjs.cloudflare.com' ||
              url.hostname.endsWith('opentopomap.org') || url.hostname === 'tile.waymarkedtrails.org' || url.pathname.startsWith('/wmts/')) {
     const nombre = url.hostname === 'cdnjs.cloudflare.com' ? APP : MAPAS;

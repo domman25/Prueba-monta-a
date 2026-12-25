@@ -368,14 +368,14 @@
     elegirRuta();
     const primera = todos('#resumen .tarjeta')[0];
     if (!primera) return;
-    const guardar = boton('⭐ Guardar este plan', () => {
+    const guardar = boton('⭐ Guardar plan', () => {
       const lista = leer();
       lista.unshift({ titulo: `${titulo} (${new Date().toLocaleDateString('es-ES')})`, estado: estado(),
         fecha: new Date().toLocaleString('es-ES'), hojas: window.planSinCobertura?.hojas() || [],
         rutas: guardadas.map(r => r.geometry.coordinates.map(q =>
           [+q[0].toFixed(5), +q[1].toFixed(5), Math.round(q[2] ?? 0)])) });
       const bien = escribir(lista.slice(0, 8));
-      guardar.textContent = bien ? '⭐ Guardado en este móvil' : 'No hay espacio para guardar';
+      guardar.textContent = bien ? '⭐ Guardado' : 'No hay espacio para guardar';
       // Con el plan se guarda también el mapa del camino
       if (bien) {
         const nota = crear('small');
@@ -384,10 +384,11 @@
       }
       pintarGuardadas();
     });
-    const sitio = todos('#resumen .tarjeta').find(x => x.querySelector('h2')?.textContent === 'Tu horario') || primera;
+    const sitio = crear('div', '', 'acciones-plan');
+    primera.append(sitio);
     sitio.append(guardar);
     if (primera.querySelector('h2')?.textContent !== 'Ruta importada') {
-      const enlace = boton('🔗 Compartir enlace del plan', () => compartirEnlace(enlace));
+      const enlace = boton('🔗 Compartir', () => compartirEnlace(enlace));
       sitio.append(enlace);
     }
   }

@@ -201,6 +201,24 @@
   .vuelo .mandos { display: flex; gap: 8px; align-items: center; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); background: var(--fondo); }
   .vuelo .mandos p { flex: 1; margin: 0; }
   .vuelo .mandos button { width: auto; margin: 0; }
+  /* Orden de la web */
+  .inicio-pestanas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; padding: 5px; background: var(--caja); border-radius: 18px; }
+  .inicio-pestanas button { margin: 0; border: 0; background: none; color: var(--texto); font: 700 1.15rem var(--titulos); }
+  .inicio-pestanas button.activo { background: var(--monte); color: #fff; }
+  .modos button svg { display: none; }
+  .modos button { padding: 10px 12px; font-size: .85rem; }
+  .modos b { font-size: 1.05rem; }
+  .sorpresa > summary { display: none; }
+  .mias { margin-top: 14px; }
+  .tarjeta.plegable > h2 { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .tarjeta.plegable > h2::after { content: '−'; font-size: 1.5rem; line-height: 1; }
+  .tarjeta.plegable.cerrada > h2::after { content: '+'; }
+  .tarjeta.plegable.cerrada > h2 { margin: 0; }
+  .tarjeta.plegable.cerrada > :not(h2) { display: none; }
+  .tarjeta.sobra { display: none !important; }
+  .acciones-plan { display: flex; flex-wrap: wrap; gap: 8px; }
+  .acciones-plan button { flex: 1; width: auto; margin: 0; }
+  .acciones-plan small { flex-basis: 100%; }
 </style>
 </head>
 <body>
@@ -317,10 +335,7 @@
   async function buscarLugar(texto) {
     const c = coordenadas(texto);
     if (c) return c;
-    const respuesta = await fetch(
-      'https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(texto));
-    if (!respuesta.ok) throw new Error('El buscador no responde.');
-    const datos = await respuesta.json();
+    const datos = await pedir('https://photon.komoot.io/api/?limit=1&q=' + encodeURIComponent(texto), 12000);
     const lugar = datos.features[0];
     if (!lugar) throw new Error(`No encuentro "${texto}". Añade el pueblo o la provincia.`);
 
@@ -372,21 +387,35 @@
       try {
         const d = await pedir('https://brouter.de/brouter' +
           `?lonlats=${a.lon},${a.lat}%7C${b.lon},${b.lat}` +
-          `&profile=${perfil}&alternativeidx=${opcion}&format=geojson` + extra);
+          `&profile=${perfil}&alternativeidx=${opcion}&format=geojson` + extra, 30000);
         const f = d.features[0];
         return { distance: Number(f.properties['track-length']),
                  geometry: f.geometry, messages: f.properties.messages };
-      } catch (e) { /* probamos el siguiente */ }
+      } catch (e) {
+        if (/tarda demasiado/.test(e.message)) break; // si no contesta, no se repite la espera
+      }
     }
     return null;
   }
 
   // Pide datos a un servicio de internet
-  async function pedir(url) {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('Un servicio no responde. Prueba en un momento.');
-    return r.json();
+  async function pedir(url, plazo = 20000) {
+    const corte = new AbortController();
+    const reloj = setTimeout(() => corte.abort(), plazo);
+    let r;
+    try {
+      r = await fetch(url, { signal: corte.signal });
+      if (r.ok) return await r.json();
+    } catch (error) {
+      throw error.name === 'AbortError' ? new Error('Un servidor de mapas tarda demasiado. Prueba otra vez.') : error;
+    } finally {
+      clearTimeout(reloj);
+    }
+    throw new Error('Un servicio no responde. Prueba en un momento.');
   }
+
+  // Espera un rato como mucho; si no llega, se sigue sin ello
+  const conPlazo = (promesa, ms, si = null) => Promise.race([promesa, new Promise(r => setTimeout(() => r(si), ms))]);
 
   // Buscador de lugares de OpenStreetMap: de una en una y con un segundo servidor de reserva
   const SERVIDORES = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
@@ -395,9 +424,9 @@
   function overpass(consulta) {
     if (guardado.has(consulta)) return guardado.get(consulta);
     const pedido = turno.then(async () => {
-      for (const [i, servidor] of [...SERVIDORES, SERVIDORES[1]].entries()) {
+      for (const [i, servidor] of SERVIDORES.entries()) {
         const corte = new AbortController();
-        const reloj = setTimeout(() => corte.abort(), 15000);
+        const reloj = setTimeout(() => corte.abort(), 9000);
         try {
           const r = await fetch(servidor + '?data=' + encodeURIComponent(consulta), { signal: corte.signal });
           if (r.ok) {
@@ -406,7 +435,6 @@
             if (!/runtime error/.test(d.remark || '')) return d;
           }
         } catch { /* probamos el siguiente */ } finally { clearTimeout(reloj); }
-        if (i === 1) await new Promise(x => setTimeout(x, 3000));
       }
       throw new Error('El buscador de lugares no responde.');
     });
@@ -451,7 +479,7 @@
         `?latitude=${lugar.lat}&longitude=${lugar.lon}` +
         '&hourly=temperature_2m,precipitation_probability,weather_code,wind_gusts_10m' +
         '&daily=temperature_2m_max,temperature_2m_min,snowfall_sum,sunrise,sunset' +
-        `&timezone=auto&start_date=${fecha}&end_date=${fecha}`);
+        `&timezone=auto&start_date=${fecha}&end_date=${fecha}`, 9000);
     } catch {
       return null; // fecha demasiado lejana o pasada
     }
@@ -669,6 +697,7 @@
     boton.disabled = true;
     guardadas.length = 0;
     resumen.textContent = 'Calculando…';
+    turno = Promise.resolve();
     // Ruta propuesta por «Sorpréndeme»: se olvida al pulsar «Calcular ruta» a mano
     if (evento.submitter) window.rutaElegida = null;
     const sorpresa = window.rutaElegida?.inicio.nombre === salida ? window.rutaElegida.ruta : null;
@@ -679,10 +708,10 @@
       if (!sorpresa && metrosEntre([inicio.lon, inicio.lat], [fin.lon, fin.lat]) < 300) {
         throw new Error('Sales y llegas al mismo sitio. Vuelve al paso 1 y elige «Circular por varios días».');
       }
-      const encontradas = sorpresa ? [sorpresa] : [await senderos(inicio, fin, 0), await senderos(inicio, fin, 1)]
-        .filter(Boolean);
+      const encontradas = sorpresa ? [sorpresa]
+        : (await Promise.all([senderos(inicio, fin, 0), senderos(inicio, fin, 1)])).filter(Boolean);
       if (!encontradas.length) {
-        throw new Error('No he podido trazar la ruta. Marca los puntos sobre un camino.');
+        throw new Error('No he podido trazar la ruta. Prueba otra vez en un minuto o marca los puntos sobre un camino.');
       }
       if (encontradas[0].distance > 60000 * Number(valor('dias') || 1)) {
         throw new Error(`Salen más de 60 km. Comprueba los puntos: ${inicio.nombre} → ${fin.nombre}`);
@@ -707,8 +736,7 @@
         }
       }
 
-      const t1 = await tiempo(inicio, fecha);
-      const t2 = await tiempo(fin, fecha);
+      const [t1, t2] = await Promise.all([tiempo(inicio, fecha), tiempo(fin, fecha)]);
       if ([t1, t2].some(t => t?.daily && t.daily.temperature_2m_min[0] !== null && t.daily.temperature_2m_min[0] < 5)) frio = true;
 
       const base = bucle || datos.routes[0];
@@ -717,7 +745,8 @@
       const calor = [t1, t2].some(t => t?.daily?.temperature_2m_max[0] > 22);
 
       resumen.textContent = 'Buscando aparcamiento…';
-      const coches = await aparcamientos(inicio);
+      const busquedaCoche = aparcamientos(inicio);
+      const coches = await conPlazo(busquedaCoche, 6000);
 
       const porDia = andando / Number(valor('dias') || 1);
       const total = porDia + Math.floor(porDia) * 10 / 60;
@@ -740,7 +769,7 @@
       const justo = llegada > limite - 60;
       resumen.innerHTML =
         tarjeta('Tu recorrido', `<strong>${limpio(inicio.nombre)} → ${limpio(fin.nombre)}</strong>
-          <p>Elige la ruta que quieres ver.</p>`) +
+          `) +
         (justo ? horario + rutas : rutas + horario) +
         tarjeta('Parte del tiempo', parte('Salida', t1) + parte('Destino', t2) +
           '<p><small>💧 probabilidad de lluvia · 💨 rachas en km/h</small></p>' +
@@ -753,6 +782,11 @@
       irAPaso(3);
       repartir();
       await completar(inicio, fin, coches);
+      // Si el aparcamiento tarda, se rellena cuando llegue
+      if (coches === null) busquedaCoche.then(lista => {
+        const caja = resumen.querySelector(`[data-coche="${inicio.lat},${inicio.lon}"]`)?.parentElement;
+        if (lista && caja) caja.outerHTML = textoCoche(lista, inicio);
+      });
       finalizar(`${inicio.nombre} - ${fin.nombre}`);
       resumen.scrollIntoView?.({ behavior: 'smooth' });
     } catch (error) {
@@ -1034,7 +1068,7 @@
     mapas.forEach(m => m.remove());
     mapas = [];
     const dias = Number(valor('dias') || 1), noche = valor('noche');
-    const refugios = await buscarRefugios(guardadas);
+    const refugios = await conPlazo(buscarRefugios(guardadas), 8000);
     const cajasMapa = todos('.mapaR'), extras = todos('.extra');
     guardadas.forEach((ruta, n) => {
       const lista = refugios ? cerca(ruta, refugios) : [];
@@ -1212,7 +1246,7 @@
       const plano = await disenar(base, dias, kmdia);
 
       resumen.textContent = 'Mirando el tiempo y el aparcamiento…';
-      const coches = await aparcamientos(base);
+      const coches = await conPlazo(aparcamientos(base), 8000);
       let cuerpo = '', partes = '', mochilas = '', frio = false, suma = { total: 0, ruta: 0 }, texto = `Travesía desde ${base.nombre}. Somos ${personas}.`;
       for (const [i, e] of plano.etapas.entries()) {
         const alt = desniveles(e.ruta.geometry.coordinates);
@@ -1386,7 +1420,7 @@
     $('dNombre').value = titulo;
     const busqueda = referencias(rutas);
     $('hacerPdf').disabled = $('hacerWord').disabled = true;
-    const ref = await busqueda;
+    const ref = await conPlazo(busqueda, 20000, {});
     if (!hueco.isConnected) return;
     const nombres = (ref.zonas?.elements || []).map(e => e.tags);
     const comunidad = [...new Set(nombres.filter(t => t.admin_level === '4').map(t => t.name))];
@@ -1602,5 +1636,6 @@
 <script src="mejoras.js"></script>
 <script src="nuevas.js"></script>
 <script src="final.js"></script>
+<script src="orden.js"></script>
 </body>
 </html>
