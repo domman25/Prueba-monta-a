@@ -91,7 +91,12 @@
       const li = crear('li'), et = crear('label'), c = crear('input');
       c.type = 'checkbox';
       c.checked = s.has(x);
-      c.onchange = () => { marcar(x, c.checked); material.querySelector('summary').textContent = `Mi material (tengo ${tengo().size})`; };
+      c.onchange = () => {
+        marcar(x, c.checked);
+        material.querySelector('summary').textContent = `Mi material (tengo ${tengo().size})`;
+        const caja = material.parentElement?.querySelector('.faltan');
+        if (caja) teFalta(caja);
+      };
       et.append(c, crear('span', x));
       li.append(et);
       ul.append(li);
@@ -221,7 +226,7 @@
 
   // ---------- En la pantalla ----------
   const paso1 = document.querySelector('.paso[data-paso="1"]');
-  paso1.append(diario, material);
+  paso1.append(diario);
   pintarDiario();
   pintarMaterial();
 
@@ -243,12 +248,12 @@
     t.className = 'tarjeta plegable cerrada';
     t.dataset.tab = 'mochila';
     t.hidden = todos('#pestanas button.activo')[0]?.dataset.ver !== 'mochila';
-    const caja = crear('div');
+    const caja = crear('div', '', 'faltan');
     const h2 = crear('h2', 'Te falta');
     h2.tabIndex = 0;
     h2.setAttribute('role', 'button');
     h2.setAttribute('aria-expanded', 'false');
-    t.append(h2, caja);
+    t.append(h2, caja, material);
     const mochila = [...document.querySelectorAll('#resumen > .tarjeta')].find(x => x.querySelector('h2')?.textContent.startsWith('Mochila'));
     if (mochila) {
       mochila.after(t);
