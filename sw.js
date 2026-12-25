@@ -1,7 +1,7 @@
 // Guarda la app y los mapas vistos para usarlos sin cobertura
-const APP = 'rutas-app-6', MAPAS = 'rutas-mapas-1';
+const APP = 'rutas-app-7', MAPAS = 'rutas-mapas-1';
 const LEAFLET = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
-const BASE = ['./', 'index.html', 'extras.js', 'mejoras.js', 'nuevas.js', 'final.js', 'orden.js',
+const BASE = ['./', 'index.html', 'extras.js', 'mejoras.js', 'nuevas.js', 'final.js', 'orden.js', 'monte.js',
   'fuentes/barlow-latin-400.woff2', 'fuentes/barlow-latin-600.woff2', 'fuentes/barlow-latin-700.woff2',
   'fuentes/barlow-condensed-600.woff2', 'fuentes/barlow-condensed-700.woff2', LEAFLET + 'leaflet.min.js', LEAFLET + 'leaflet.min.css'];
 

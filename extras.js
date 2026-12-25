@@ -185,7 +185,9 @@
       });
       return sigue || { m: Math.min(cerca.m, aRuta(pos, c, km).m), i: cerca.i };
     };
+    let monte;
     const cerrar = () => {
+      monte?.fin();
       if (vigia !== undefined) navigator.geolocation.clearWatch(vigia);
       despierta?.release().catch(() => {});
       window.speechSynthesis?.cancel();
@@ -199,6 +201,7 @@
       decir('Empezamos la ruta');
       try { despierta = await navigator.wakeLock?.request('screen'); } catch { /* opcional */ }
       vigia = navigator.geolocation.watchPosition(p => {
+        monte?.posicion(p);
         const pos = [p.coords.longitude, p.coords.latitude];
         const margen = Math.max(60, p.coords.accuracy);
         const d = situar(pos, margen), ahora = Date.now();
@@ -239,6 +242,7 @@
     });
     barra.append(crear('b', titulo), info, boton('▶ Empezar', empezar, ''), sonido,
       boton('⬇ Guardar mapa sin cobertura', () => guardarTeselas(c, aviso)), boton('✕ Cerrar', cerrar), aviso);
+    monte = window.monte?.enSeguir(barra, c, decir);
     capa.append(barra, caja);
     document.body.append(capa);
     if (!window.L) { info.textContent = 'Mapa no disponible. El seguimiento de distancia sí funciona.'; return; }

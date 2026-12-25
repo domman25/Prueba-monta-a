@@ -219,6 +219,27 @@
   .acciones-plan { display: flex; flex-wrap: wrap; gap: 8px; }
   .acciones-plan button { flex: 1; width: auto; margin: 0; }
   .acciones-plan small { flex-basis: 100%; }
+  /* En el monte */
+  .barraSeguir { max-height: 55vh; overflow-y: auto; flex: none; }
+  .barraSeguir > button { width: calc(50% - 4px); margin-right: 4px; font-size: .9rem; }
+  .monte { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0; }
+  .monte button { margin: 0; font-size: .9rem; }
+  .monte .estado, .monte .recordatorio, .monte .brujula { grid-column: 1 / -1; }
+  .monte p, .barraSeguir .monte p { font: 600 1rem var(--titulos); margin: 0; color: inherit; }
+  .monte p:empty { display: none; }
+  .barraSeguir .monte .recordatorio { color: #1c6dd0; font-size: 1.2rem; }
+  .monte button.rojo, .botonSos { background: var(--rojo); color: #fff; border: 0; }
+  .brujula { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; text-align: center; }
+  .brujula[hidden] { display: none; }
+  .brujula .flecha { grid-column: 1 / -1; font-size: 4rem; line-height: 1; justify-self: center; transition: transform .3s; }
+  .brujula p { grid-column: 1 / -1; }
+  .botonSos { position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 10px; z-index: 2500; width: auto; min-height: 0; margin: 0; padding: 6px 12px; font-weight: 700; border-radius: 999px; }
+  .sos { position: fixed; inset: 0; z-index: 4000; overflow-y: auto; background: var(--fondo); padding: calc(16px + env(safe-area-inset-top)) 16px 24px; text-align: center; }
+  .sos .coords { font: 700 2.2rem var(--titulos); margin: 8px 0; user-select: all; }
+  .sosBotones { display: grid; gap: 8px; max-width: 420px; margin: 0 auto; }
+  .sosBotones button { margin: 0; }
+  .sosBotones .llamar { display: block; padding: 14px; border-radius: 14px; background: var(--rojo); color: #fff; font-weight: 700; text-decoration: none; }
+  @media print { .botonSos { display: none; } }
 </style>
 </head>
 <body>
@@ -1637,5 +1658,6 @@
 <script src="nuevas.js"></script>
 <script src="final.js"></script>
 <script src="orden.js"></script>
+<script src="monte.js"></script>
 </body>
 </html>
