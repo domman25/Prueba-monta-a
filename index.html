@@ -1227,6 +1227,66 @@
     return marcas[id] || await buscarLugar(texto);
   }
 
+  // Reparte el recorrido ya trazado en días de km parecidos. Las noches que ha elegido el usuario no se mueven
+  function emparejar(etapasRuta, fines, zona) {
+    const salida = [];
+    let primero = 0;
+    etapasRuta.forEach((etapa, ultimo) => {
+      if (ultimo < etapasRuta.length - 1 && !fines[ultimo]) return;
+      const tramo = etapasRuta.slice(primero, ultimo + 1), n = tramo.length;
+      primero = ultimo + 1;
+      if (n === 1) { salida.push(etapa); return; }
+      const c = tramo.flatMap(e => e.ruta.geometry.coordinates);
+      const km = [0];
+      for (let i = 1; i < c.length; i++) km.push(km[i - 1] + metrosEntre(c[i - 1], c[i]) / 1000);
+      const largo = km[km.length - 1], porDia = largo / n;
+      const total = tramo.reduce((t, e) => t + e.ruta.distance, 0);
+      // Sitios conocidos a menos de 400 m del camino, con el km en que se pasa por ellos
+      const sitios = (zona || []).filter(x => x.dormir || x.clase === 'pueblo').flatMap(x => {
+        const pasos = [];
+        c.forEach((q, i) => { if (metrosEntre(q, [x.lon, x.lat]) < 400) pasos.push(i); });
+        return pasos.map(i => ({ x, i }));
+      });
+      const cortes = [0];
+      for (let k = 1; k < n; k++) {
+        const meta = porDia * k;
+        const buen = sitios.filter(s => Math.abs(km[s.i] - meta) <= porDia * 0.1)
+          .sort((a, b) => Math.abs(km[a.i] - meta) - Math.abs(km[b.i] - meta))[0];
+        const i = buen ? buen.i : km.findIndex(v => v >= meta);
+        cortes.push({ i, sitio: buen?.x });
+      }
+      cortes.push({ i: c.length - 1 });
+      cortes[0] = { i: 0 };
+
+      // El tipo de terreno viene por trocitos: cada uno va al día en el que cae
+      const conMensajes = tramo.every(e => e.ruta.messages?.length > 1);
+      const cabecera = conMensajes && tramo[0].ruta.messages[0];
+      const filas = conMensajes ? tramo.flatMap(e => e.ruta.messages.slice(1)) : [];
+      const iD = conMensajes ? cabecera.indexOf('Distance') : -1;
+      let andado = 0;
+      const enKm = filas.map(f => { const m = Number(f[iD]) || 0; andado += m; return { f, km: (andado - m / 2) / 1000 }; });
+
+      let desde = tramo[0].desde;
+      for (let k = 0; k < n; k++) {
+        const a = cortes[k], b = cortes[k + 1];
+        const ruta = { distance: total * (km[b.i] - km[a.i]) / largo, geometry: { coordinates: c.slice(a.i, b.i + 1) } };
+        if (conMensajes) ruta.messages = [cabecera, ...enKm.filter(m => m.km * 1000 * largo / (andado || 1) >= km[a.i] &&
+          m.km * 1000 * largo / (andado || 1) < km[b.i]).map(m => m.f)];
+        let hasta = etapa.hasta;
+        if (k < n - 1) {
+          const [lon, lat] = c[b.i];
+          const pueblo = (zona || []).filter(x => x.clase === 'pueblo')
+            .map(x => ({ x, d: metrosEntre([x.lon, x.lat], c[b.i]) })).filter(p => p.d < 3000).sort((p, q) => p.d - q.d)[0];
+          hasta = b.sitio ? { ...b.sitio, lat, lon }
+            : { lat, lon, suelto: true, nombre: pueblo ? `Cerca de ${pueblo.x.nombre}` : `Punto del km ${km[b.i].toFixed(1)}` };
+        }
+        salida.push({ ruta, desde, hasta });
+        desde = hasta;
+      }
+    });
+    return salida;
+  }
+
   async function disenar(base, dias, kmdia) {
     const vias = [], fines = [];
     for (let n = 1; n <= dias; n++) {
@@ -1272,9 +1332,10 @@
       const total = etapasRuta.reduce((t, e) => t + e.ruta.distance, 0) / 1000;
       const error = Math.abs(total - kmdia * dias) / (kmdia * dias);
       if (!mejor || error < mejor.error) mejor = { etapas: etapasRuta, total, error, zona };
-      if (error < 0.15 || (vias.every(Boolean) && fines.every(Boolean))) break;
+      if (error < 0.1 || (vias.every(Boolean) && fines.every(Boolean))) break;
       radio *= Math.min(1.6, Math.max(0.6, kmdia * dias / total));
     }
+    mejor.etapas = emparejar(mejor.etapas, fines.slice(0, -1), mejor.zona);
     return mejor;
   }
 
