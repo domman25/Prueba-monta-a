@@ -379,6 +379,7 @@
         rutas: guardadas.map(r => r.geometry.coordinates.map(q =>
           [+q[0].toFixed(5), +q[1].toFixed(5), Math.round(q[2] ?? 0)])) });
       const bien = escribir(lista.slice(0, 8));
+      window.cuenta?.alGuardar('plan', lista[0]);
       guardar.textContent = bien ? '⭐ Guardado' : 'No hay espacio para guardar';
       // Con el plan se guarda también el mapa del camino
       if (bien) {
@@ -419,6 +420,9 @@
     tarjetas[0].before(barra);
     ver(0);
   }
+
+  window.seguirRuta = seguir;
+  window.restaurarPlan = restaurar;
 
   const finalizarBase = finalizar;
   finalizar = titulo => {

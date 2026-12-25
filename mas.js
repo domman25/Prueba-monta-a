@@ -63,6 +63,7 @@
       lista.unshift(entrada);
       lista.sort((a, b) => b.fecha.localeCompare(a.fecha));
       const bien = escribir('diario', lista);
+      window.cuenta?.alGuardar('hecha', entrada);
       pintarDiario();
       return bien;
     }
