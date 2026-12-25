@@ -78,12 +78,12 @@
   // ---------- Pantalla ----------
   const caja = crear('details', '', 'cuenta');
   function formulario() {
-    const form = crear('form', '', 'grupoForm');
+    // No es un <form>: está dentro del de la ruta y al entrar se ponía a calcular
+    const form = crear('div', '', 'grupoForm');
     const campo = (texto, tipo, auto) => {
       const l = crear('label', texto), i = crear('input');
       i.type = tipo;
       i.autocomplete = auto;
-      i.required = true;
       i.autocapitalize = 'none';
       l.append(i);
       form.append(l);
@@ -92,7 +92,7 @@
     const u = campo('Usuario', 'text', 'username'), c = campo('Contraseña', 'password', 'current-password');
     const nota = crear('p', '', 'nota');
     let nuevo = false;
-    const entrar = crear('button', 'Entrar');
+    const entrar = boton('Entrar', () => enviar(), '');
     const cambiar = boton('Crear una cuenta nueva', () => {
       nuevo = !nuevo;
       entrar.textContent = nuevo ? 'Crear cuenta' : 'Entrar';
@@ -101,8 +101,11 @@
       nota.textContent = nuevo ? 'Usuario de 3 a 20 letras o números y contraseña de 8 o más. Apúntala: no se puede recuperar por correo.' : '';
     });
     form.append(entrar, cambiar, nota, crear('small', 'El administrador de la app puede ver las rutas guardadas en las cuentas.'));
-    form.onsubmit = async e => {
-      e.preventDefault();
+    form.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); enviar(); }
+    });
+    async function enviar() {
+      if (entrar.disabled) return;
       const usuario = u.value.trim().toLowerCase();
       if (!/^[a-z0-9](?:[a-z0-9_-]{1,18})[a-z0-9]$/.test(usuario)) { nota.textContent = 'Usuario: de 3 a 20 letras sin tildes o números.'; return; }
       if (nuevo && c.value.length < 8) { nota.textContent = 'La contraseña necesita 8 caracteres o más.'; return; }
@@ -124,7 +127,7 @@
           : `No se ha podido: ${m}`;
         entrar.disabled = false;
       }
-    };
+    }
     return form;
   }
 
