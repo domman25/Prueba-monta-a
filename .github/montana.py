@@ -33,7 +33,7 @@ def pedir(ruta, clave):
                 return texto.strip()
         except Exception as e:
             # Sin la URL en el mensaje: lleva la clave
-            print(f'{ruta}: intento {intento + 1} fallido ({type(e).__name__})', file=sys.stderr)
+            print(f'{ruta}: intento {intento + 1} fallido ({type(e).__name__} {getattr(e, "code", "")})', file=sys.stderr)
             time.sleep(65 if getattr(e, 'code', 0) == 429 else 10)
     return None
 

@@ -14,7 +14,7 @@ def bajar(url):
                 return r.read()
         except Exception as e:
             # Sin la URL en el mensaje: lleva la clave
-            print(f'Intento {intento + 1} fallido: {type(e).__name__}', file=sys.stderr)
+            print(f'Intento {intento + 1} fallido: {type(e).__name__} {getattr(e, "code", "")}', file=sys.stderr)
             time.sleep(20)
     sys.exit('AEMET no responde')
 

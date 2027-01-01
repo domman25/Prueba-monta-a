@@ -14,28 +14,42 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Cada fuente va por separado: si una cae, las otras se publican igual
       - name: Descargar avisos
+        id: avisos
+        continue-on-error: true
         env:
           AEMET_KEY: ${{ secrets.AEMET_KEY }}
         run: python3 .github/avisos.py
       - name: Parte de montaña y aludes
+        id: montana
         continue-on-error: true
         env:
           AEMET_KEY: ${{ secrets.AEMET_KEY }}
         run: python3 .github/montana.py
       - name: Incendios activos
+        id: incendios
         continue-on-error: true
         env:
           FIRMS_KEY: ${{ secrets.FIRMS_KEY }}
         run: python3 .github/incendios.py
       - name: Publicar en la rama datos
         run: |
-          mkdir salida && mv avisos.json salida/ && cd salida
+          url="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          # Se parte de lo ya publicado; cada archivo lleva su hora y la web descarta lo viejo
+          git clone -q --depth 1 -b datos "$url" anterior || mkdir anterior
+          mkdir salida && cd salida
           git init -q -b datos
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add avisos.json
-          if [ -f ../montana.json ]; then cp ../montana.json . && git add montana.json; fi
-          if [ -f ../incendios.json ]; then cp ../incendios.json . && git add incendios.json; fi
-          git commit -qm "Avisos de AEMET"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" datos
+          for f in avisos.json montana.json incendios.json; do
+            if [ -f "../$f" ]; then cp "../$f" .; elif [ -f "../anterior/$f" ]; then cp "../anterior/$f" .; fi
+          done
+          git add .
+          git commit -qm "Avisos de AEMET, montaña e incendios"
+          git push -q -f "$url" datos
+      - name: Marcar en rojo si alguna fuente ha fallado
+        if: steps.avisos.outcome == 'failure' || steps.montana.outcome == 'failure' || steps.incendios.outcome == 'failure'
+        run: |
+          echo "Fallo: avisos=${{ steps.avisos.outcome }} montaña=${{ steps.montana.outcome }} incendios=${{ steps.incendios.outcome }}"
+          exit 1
